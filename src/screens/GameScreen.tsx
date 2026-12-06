@@ -16,6 +16,8 @@ export default function GameScreen({ go }: { go: (s: Screen) => void }) {
   const deck = decks.find((d) => d.id === game?.deckId)
   const { error, busy, run } = useAsync()
   const [guessed, setGuessed] = useState(false)
+  // Hitster de título/autor: quiénes dieron su respuesta (antes de revelar) y su resultado (después).
+  const [challengers, setChallengers] = useState<string[]>([])
   const [titleBets, setTitleBets] = useState<Record<string, TitleBet>>({})
 
   // Cuenta regresiva: solo avanza con la música sonando.
@@ -67,6 +69,7 @@ export default function GameScreen({ go }: { go: (s: Screen) => void }) {
         : game.players
       setGuessed(false)
       setTitleBets({})
+      setChallengers([])
       setGame({
         ...game,
         players,
@@ -96,11 +99,13 @@ export default function GameScreen({ go }: { go: (s: Screen) => void }) {
   const assign = (winnerId: string | null) => {
     if (!current) return
     sp.pause(game.deviceId).catch(() => {})
-    setGame(resolveTurn(game, current, winnerId, guessed, guessed ? {} : titleBets))
+    setGame(resolveTurn(game, current, winnerId, guessed, titleBets))
   }
 
   const endGame = () => confirm('¿Terminar la partida ahora?') && setGame({ ...game, status: 'terminada', turn: null })
 
+  const others = game.players.filter((p) => p.id !== turnPlayer.id)
+  const pendingBets = challengers.some((id) => !titleBets[id])
   const canSkip = game.tokensMode === 'real' || turnPlayer.tokens > 0
   const mm = turn ? Math.floor(turn.remaining / 60) : 0
   const ss = turn ? String(turn.remaining % 60).padStart(2, '0') : ''
@@ -139,6 +144,32 @@ export default function GameScreen({ go }: { go: (s: Screen) => void }) {
                 {turn.phase === 'sonando' ? '⏸ Pausar' : '▶ Reanudar'}
               </Button>
             )}
+            {game.tokensMode === 'app' && others.some((p) => p.tokens > 0) && (
+              <div className="rounded-xl bg-neutral-800/60 p-3 flex flex-col gap-2">
+                <p className="font-semibold">Hitster de título/autor</p>
+                <p className="text-xs text-neutral-400">
+                  {turnPlayer.name} dice título y autor. Quien apostó y no está de acuerdo da su respuesta antes de
+                  revelar (si está de acuerdo, recupera su ficha y no se marca).
+                </p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  {others.map((p) => {
+                    const on = challengers.includes(p.id)
+                    return (
+                      <Button
+                        key={p.id}
+                        className="!px-3 !py-1.5 text-sm"
+                        variant={on ? 'primary' : 'secondary'}
+                        disabled={p.tokens <= 0}
+                        onClick={() => setChallengers(on ? challengers.filter((x) => x !== p.id) : [...challengers, p.id])}
+                      >
+                        {on ? '✓ ' : ''}
+                        {p.name} respondió
+                      </Button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
             <Button variant="reveal" big onClick={reveal}>
               Revelar
             </Button>
@@ -157,37 +188,33 @@ export default function GameScreen({ go }: { go: (s: Screen) => void }) {
                 {turnPlayer.name} adivinó artista y título (+1 ficha)
               </label>
             )}
-            {game.tokensMode === 'app' && !guessed && (
+            {challengers.length > 0 && (
               <div className="rounded-xl bg-neutral-800/60 p-3 flex flex-col gap-2 text-left">
                 <p className="font-semibold text-center">Hitster de título/autor</p>
-                <p className="text-xs text-neutral-400 text-center">Apuesta 1 ficha: si acierta gana 1, si falla la pierde.</p>
-                {game.players
-                  .filter((p) => p.id !== turnPlayer.id)
-                  .map((p) => {
-                    const bet = titleBets[p.id]
-                    const setBet = (b?: TitleBet) =>
-                      setTitleBets(({ [p.id]: _, ...rest }) => (b ? { ...rest, [p.id]: b } : rest))
-                    return (
-                      <div key={p.id} className="flex items-center gap-2">
-                        <span className="flex-1 truncate">{p.name}</span>
-                        {(['acerto', 'fallo'] as const).map((b) => (
-                          <Button
-                            key={b}
-                            className="!px-3 !py-1.5 text-sm"
-                            variant={bet === b ? (b === 'acerto' ? 'primary' : 'danger') : 'secondary'}
-                            disabled={p.tokens <= 0}
-                            onClick={() => setBet(bet === b ? undefined : b)}
-                          >
-                            {b === 'acerto' ? 'Acertó +1' : 'Falló −1'}
-                          </Button>
-                        ))}
-                      </div>
-                    )
-                  })}
+                {challengers.map((id) => {
+                  const p = game.players.find((x) => x.id === id)!
+                  const bet = titleBets[id]
+                  return (
+                    <div key={id} className="flex items-center gap-2">
+                      <span className="flex-1 truncate">{p.name}</span>
+                      {(['acerto', 'fallo'] as const).map((b) => (
+                        <Button
+                          key={b}
+                          className="!px-3 !py-1.5 text-sm"
+                          variant={bet === b ? (b === 'acerto' ? 'primary' : 'danger') : 'secondary'}
+                          onClick={() => setTitleBets({ ...titleBets, [id]: b })}
+                        >
+                          {b === 'acerto' ? 'Acertó +1' : 'Falló −1'}
+                        </Button>
+                      ))}
+                    </div>
+                  )
+                })}
               </div>
             )}
             <p className="font-semibold mt-2">¿Quién se queda con la carta?</p>
-            <Button variant="primary" big onClick={() => assign(turnPlayer.id)}>
+            {pendingBets && <p className="text-sm text-amber-400">Primero marca el resultado del Hitster de título/autor.</p>}
+            <Button variant="primary" big onClick={() => assign(turnPlayer.id)} disabled={pendingBets}>
               {turnPlayer.name} acertó
             </Button>
             {game.players
@@ -195,12 +222,12 @@ export default function GameScreen({ go }: { go: (s: Screen) => void }) {
               .map((p) => {
                 const noTokens = game.tokensMode === 'app' && p.tokens <= 0
                 return (
-                  <Button key={p.id} onClick={() => assign(p.id)} disabled={noTokens}>
+                  <Button key={p.id} onClick={() => assign(p.id)} disabled={noTokens || pendingBets}>
                     ¡Hitster! {p.name} la robó{game.tokensMode === 'app' && (noTokens ? ' (sin fichas)' : ' (−1 ficha)')}
                   </Button>
                 )
               })}
-            <Button variant="danger" onClick={() => assign(null)}>
+            <Button variant="danger" onClick={() => assign(null)} disabled={pendingBets}>
               Nadie
             </Button>
           </>
