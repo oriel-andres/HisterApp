@@ -68,8 +68,21 @@ export function createGame(opts: {
   }
 }
 
-/** Asigna la carta del turno y avanza. winnerId = null si nadie la ganó. */
-export function resolveTurn(game: Game, song: Song, winnerId: string | null, guessedTitle: boolean): Game {
+/** Resultado de un "Hitster de título/autor": apostó 1 ficha y acertó o falló. */
+export type TitleBet = 'acerto' | 'fallo'
+
+/**
+ * Asigna la carta del turno y avanza. winnerId = null si nadie la ganó.
+ * titleBets: jugadores que apostaron una ficha a adivinar título/autor.
+ * Si acierta recupera su ficha y gana 1 (neto +1); si falla la pierde (neto −1).
+ */
+export function resolveTurn(
+  game: Game,
+  song: Song,
+  winnerId: string | null,
+  guessedTitle: boolean,
+  titleBets: Record<string, TitleBet> = {},
+): Game {
   const turnPlayer = game.players[game.turnIndex]
   const players = game.players.map((p) => {
     let next = p
@@ -79,7 +92,9 @@ export function resolveTurn(game: Game, song: Song, winnerId: string | null, gue
       if (how === 'hitster' && game.tokensMode === 'app') next = { ...next, tokens: next.tokens - 1 }
     }
     if (p.id === turnPlayer.id && guessedTitle && game.tokensMode === 'app') next = { ...next, tokens: next.tokens + 1 }
-    return next
+    const bet = titleBets[p.id]
+    if (bet && game.tokensMode === 'app') next = { ...next, tokens: next.tokens + (bet === 'acerto' ? 1 : -1) }
+    return { ...next, tokens: Math.max(0, next.tokens) }
   })
   const winner = players.find((p) => p.cards.length >= game.target)
   return {

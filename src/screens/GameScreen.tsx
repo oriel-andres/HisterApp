@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import * as sp from '../spotify'
-import { LIMITE_SEGUNDOS, pickSong, resolveTurn } from '../game'
+import { LIMITE_SEGUNDOS, pickSong, resolveTurn, type TitleBet } from '../game'
 import { useStore } from '../store'
 import type { Game, Song } from '../types'
 import { Button, Card, ErrorBox } from '../ui'
@@ -16,6 +16,7 @@ export default function GameScreen({ go }: { go: (s: Screen) => void }) {
   const deck = decks.find((d) => d.id === game?.deckId)
   const { error, busy, run } = useAsync()
   const [guessed, setGuessed] = useState(false)
+  const [titleBets, setTitleBets] = useState<Record<string, TitleBet>>({})
 
   // Cuenta regresiva: solo avanza con la música sonando.
   useEffect(() => {
@@ -65,6 +66,7 @@ export default function GameScreen({ go }: { go: (s: Screen) => void }) {
         ? game.players.map((p) => (p.id === turnPlayer.id ? { ...p, tokens: p.tokens - 1 } : p))
         : game.players
       setGuessed(false)
+      setTitleBets({})
       setGame({
         ...game,
         players,
@@ -94,7 +96,7 @@ export default function GameScreen({ go }: { go: (s: Screen) => void }) {
   const assign = (winnerId: string | null) => {
     if (!current) return
     sp.pause(game.deviceId).catch(() => {})
-    setGame(resolveTurn(game, current, winnerId, guessed))
+    setGame(resolveTurn(game, current, winnerId, guessed, guessed ? {} : titleBets))
   }
 
   const endGame = () => confirm('¿Terminar la partida ahora?') && setGame({ ...game, status: 'terminada', turn: null })
@@ -154,6 +156,35 @@ export default function GameScreen({ go }: { go: (s: Screen) => void }) {
                 <input type="checkbox" className="w-5 h-5" checked={guessed} onChange={(e) => setGuessed(e.target.checked)} />
                 {turnPlayer.name} adivinó artista y título (+1 ficha)
               </label>
+            )}
+            {game.tokensMode === 'app' && !guessed && (
+              <div className="rounded-xl bg-neutral-800/60 p-3 flex flex-col gap-2 text-left">
+                <p className="font-semibold text-center">Hitster de título/autor</p>
+                <p className="text-xs text-neutral-400 text-center">Apuesta 1 ficha: si acierta gana 1, si falla la pierde.</p>
+                {game.players
+                  .filter((p) => p.id !== turnPlayer.id)
+                  .map((p) => {
+                    const bet = titleBets[p.id]
+                    const setBet = (b?: TitleBet) =>
+                      setTitleBets(({ [p.id]: _, ...rest }) => (b ? { ...rest, [p.id]: b } : rest))
+                    return (
+                      <div key={p.id} className="flex items-center gap-2">
+                        <span className="flex-1 truncate">{p.name}</span>
+                        {(['acerto', 'fallo'] as const).map((b) => (
+                          <Button
+                            key={b}
+                            className="!px-3 !py-1.5 text-sm"
+                            variant={bet === b ? (b === 'acerto' ? 'primary' : 'danger') : 'secondary'}
+                            disabled={p.tokens <= 0}
+                            onClick={() => setBet(bet === b ? undefined : b)}
+                          >
+                            {b === 'acerto' ? 'Acertó +1' : 'Falló −1'}
+                          </Button>
+                        ))}
+                      </div>
+                    )
+                  })}
+              </div>
             )}
             <p className="font-semibold mt-2">¿Quién se queda con la carta?</p>
             <Button variant="primary" big onClick={() => assign(turnPlayer.id)}>
