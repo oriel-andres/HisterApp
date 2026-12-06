@@ -117,6 +117,15 @@ export type Track = {
   album: { name: string; release_date: string; images: { url: string }[] }
 }
 
+export async function searchTracks(q: string) {
+  const res = await api<{ tracks: { items: Track[] } }>(`/search?type=track&limit=10&q=${encodeURIComponent(q)}`)
+  return res?.tracks.items ?? []
+}
+
+export async function getPlaylistName(playlistId: string) {
+  return (await api<{ name: string }>(`/playlists/${playlistId}?fields=name`))?.name ?? 'Mi playlist'
+}
+
 export async function getDevices() {
   return (await api<{ devices: Device[] }>('/me/player/devices'))?.devices ?? []
 }

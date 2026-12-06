@@ -90,6 +90,14 @@ sirve (el que reproduce sigue siendo el iPhone). Si es una TV, cuidar que la
 pantalla no muestre el título (apagar pantalla o usar modo ambiente).
 La app debe permitir elegir el dispositivo de salida al iniciar la partida.
 
+**Hallazgo de la prueba (6/12/2026):** con la app de Spotify instalada en el
+iPhone, el título aparece en la pantalla de bloqueo y en el Apple Watch
+("En reproducción"), aunque suene en Alexa. Medidas:
+- La app mantiene la pantalla encendida durante la partida (Wake Lock API).
+- Checklist antes de jugar: **cerrar la app de Spotify en el iPhone**.
+  Verificado: con Spotify cerrado el título ya no aparece ni en la pantalla
+  de bloqueo ni en el Apple Watch.
+
 Análisis original:
 El reproductor web de Spotify (Web Playback SDK) **no funciona en iPhone**.
 La alternativa es que la app **controle Spotify Connect** (play, pausa,

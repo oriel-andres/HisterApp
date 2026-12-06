@@ -1,0 +1,94 @@
+// Lógica pura del juego (sin React ni Spotify), fácil de probar y de extender.
+import type { CardWon, Deck, Game, Player, Song, TokensMode } from './types'
+
+export const LIMITE_SEGUNDOS = 120
+export const FICHAS_INICIALES = 2
+
+export const uid = () => crypto.randomUUID()
+
+/** Peso de sorteo: las canciones que nunca han sonado salen con más probabilidad. */
+export function weightOf(playCount: number) {
+  if (playCount === 0) return 4
+  if (playCount === 1) return 2
+  return 1
+}
+
+/** Sorteo ponderado entre las canciones que aún no salen en esta partida. */
+export function pickSong(songs: Song[], used: string[]): Song | null {
+  const usedSet = new Set(used)
+  const pool = songs.filter((s) => !usedSet.has(s.uri))
+  if (!pool.length) return null
+  const total = pool.reduce((acc, s) => acc + weightOf(s.playCount), 0)
+  let r = Math.random() * total
+  for (const s of pool) {
+    r -= weightOf(s.playCount)
+    if (r < 0) return s
+  }
+  return pool[pool.length - 1]
+}
+
+export const toCard = (s: Song, how: CardWon['how'], fromPlayerId?: string): CardWon => ({
+  uri: s.uri,
+  title: s.title,
+  artists: s.artists,
+  year: s.year,
+  how,
+  fromPlayerId,
+})
+
+export function createGame(opts: {
+  deck: Deck
+  names: string[]
+  tokensMode: TokensMode
+  target: number
+  deviceId: string
+  deviceName: string
+}): Game {
+  const used: string[] = []
+  const players: Player[] = opts.names.map((name) => {
+    const song = pickSong(opts.deck.songs, used)!
+    used.push(song.uri)
+    return { id: uid(), name, cards: [toCard(song, 'inicial')], tokens: FICHAS_INICIALES }
+  })
+  return {
+    id: uid(),
+    deckId: opts.deck.id,
+    deviceId: opts.deviceId,
+    deviceName: opts.deviceName,
+    players,
+    tokensMode: opts.tokensMode,
+    target: opts.target,
+    turnIndex: 0,
+    usedUris: used,
+    turn: null,
+    unclaimed: [],
+    status: 'iniciales',
+    initialIndex: 0,
+    startedAt: Date.now(),
+  }
+}
+
+/** Asigna la carta del turno y avanza. winnerId = null si nadie la ganó. */
+export function resolveTurn(game: Game, song: Song, winnerId: string | null, guessedTitle: boolean): Game {
+  const turnPlayer = game.players[game.turnIndex]
+  const players = game.players.map((p) => {
+    let next = p
+    if (p.id === winnerId) {
+      const how = p.id === turnPlayer.id ? 'turno' : 'hitster'
+      next = { ...next, cards: [...next.cards, toCard(song, how, how === 'hitster' ? turnPlayer.id : undefined)] }
+      if (how === 'hitster' && game.tokensMode === 'app') next = { ...next, tokens: next.tokens - 1 }
+    }
+    if (p.id === turnPlayer.id && guessedTitle && game.tokensMode === 'app') next = { ...next, tokens: next.tokens + 1 }
+    return next
+  })
+  const winner = players.find((p) => p.cards.length >= game.target)
+  return {
+    ...game,
+    players,
+    unclaimed: winnerId ? game.unclaimed : [...game.unclaimed, song.uri],
+    turn: null,
+    turnIndex: winner ? game.turnIndex : (game.turnIndex + 1) % players.length,
+    status: winner ? 'terminada' : 'jugando',
+    winnerId: winner?.id,
+  }
+}
