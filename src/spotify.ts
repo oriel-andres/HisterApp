@@ -90,11 +90,17 @@ async function accessToken() {
   return (await requestToken({ grant_type: 'refresh_token', refresh_token: t.refresh_token })).access_token
 }
 
-export async function api<T = unknown>(path: string, init: RequestInit = {}): Promise<T | null> {
+export async function api<T = unknown>(path: string, init: RequestInit = {}, attempt = 0): Promise<T | null> {
   const res = await fetch(`https://api.spotify.com/v1${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${await accessToken()}`, 'Content-Type': 'application/json' },
   })
+  // Límite de peticiones: esperar lo que indique Spotify y reintentar.
+  if (res.status === 429 && attempt < 3) {
+    const wait = Math.min(30, parseInt(res.headers.get('Retry-After') ?? '2', 10) || 2)
+    await new Promise((r) => setTimeout(r, wait * 1000))
+    return api<T>(path, init, attempt + 1)
+  }
   if (res.status === 204 || res.status === 202) return null
   const text = await res.text()
   if (!res.ok) throw new Error(`Spotify ${res.status}: ${text}`)
@@ -115,11 +121,19 @@ export type Track = {
   name: string
   artists: { name: string }[]
   album: { name: string; release_date: string; images: { url: string }[] }
+  /** 0-100. Spotify puede omitirlo en apps en modo desarrollo. */
+  popularity?: number
 }
 
-export async function searchTracks(q: string) {
-  const res = await api<{ tracks: { items: Track[] } }>(`/search?type=track&limit=10&q=${encodeURIComponent(q)}`)
-  return res?.tracks.items ?? []
+// Spotify limita la búsqueda a 10 resultados por petición (apps en modo desarrollo);
+// para obtener más se pagina con offset (máximo ~1000).
+export const SEARCH_PAGE = 10
+
+export async function searchTracks(q: string, offset = 0) {
+  const res = await api<{ tracks: { items: Track[]; next: string | null } }>(
+    `/search?type=track&limit=${SEARCH_PAGE}&offset=${offset}&market=from_token&q=${encodeURIComponent(q)}`,
+  )
+  return { items: res?.tracks.items ?? [], hasMore: !!res?.tracks.next }
 }
 
 export async function getPlaylistName(playlistId: string) {

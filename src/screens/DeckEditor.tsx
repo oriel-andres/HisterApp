@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import * as sp from '../spotify'
 import { trackToSong } from '../songs'
+import DeckGenerator from '../components/DeckGenerator'
 import { useStore } from '../store'
 import type { Deck, Song } from '../types'
 import { Button, Card, ErrorBox, Header, inputCls } from '../ui'
@@ -12,6 +13,7 @@ export default function DeckEditor({ id, go }: { id: string; go: (s: Screen) => 
   const deck = decks.find((d) => d.id === id)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<sp.Track[]>([])
+  const [hasMore, setHasMore] = useState(false)
   const [filter, setFilter] = useState('')
   const { error, busy, run } = useAsync()
 
@@ -21,7 +23,12 @@ export default function DeckEditor({ id, go }: { id: string; go: (s: Screen) => 
   const updateSong = (uri: string, patch: Partial<Song>) =>
     update({ songs: deck.songs.map((s) => (s.uri === uri ? { ...s, ...patch } : s)) })
 
-  const search = () => run(async () => setResults(await sp.searchTracks(query)))
+  const search = (more = false) =>
+    run(async () => {
+      const { items, hasMore } = await sp.searchTracks(query, more ? results.length : 0)
+      setResults(more ? [...results, ...items] : items)
+      setHasMore(hasMore)
+    })
   const inDeck = new Set(deck.songs.map((s) => s.uri))
   const shown = deck.songs.filter((s) => `${s.title} ${s.artists}`.toLowerCase().includes(filter.toLowerCase()))
   const inUse = game?.deckId === deck.id && game.status !== 'terminada'
@@ -38,8 +45,13 @@ export default function DeckEditor({ id, go }: { id: string; go: (s: Screen) => 
         </p>
       </Card>
 
+      <DeckGenerator
+        existing={inDeck}
+        onAdd={(songs) => update({ songs: [...songs, ...deck.songs.filter((s) => !songs.some((n) => n.uri === s.uri))] })}
+      />
+
       <Card>
-        <h2 className="font-semibold">Agregar canciones</h2>
+        <h2 className="font-semibold">Buscar canciones una a una</h2>
         <div className="flex gap-2">
           <input
             className={inputCls}
@@ -48,7 +60,7 @@ export default function DeckEditor({ id, go }: { id: string; go: (s: Screen) => 
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && query && search()}
           />
-          <Button onClick={search} disabled={!query || busy}>
+          <Button onClick={() => search()} disabled={!query || busy}>
             Buscar
           </Button>
         </div>
@@ -70,6 +82,11 @@ export default function DeckEditor({ id, go }: { id: string; go: (s: Screen) => 
             </div>
           )
         })}
+        {hasMore && results.length > 0 && (
+          <Button onClick={() => search(true)} disabled={busy}>
+            Cargar más resultados
+          </Button>
+        )}
       </Card>
 
       <Card>
