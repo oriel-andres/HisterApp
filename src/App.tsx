@@ -41,22 +41,16 @@ export default function App() {
   let content
   if (!sp.hasClientId()) {
     content = <p className="pt-10">Falta configurar VITE_SPOTIFY_CLIENT_ID en .env.local.</p>
-  } else if (!loggedIn && screen.name === 'ayuda') {
-    content = <HowTo go={go} />
   } else if (!loggedIn) {
     content = (
-      <div className="flex flex-col gap-4 pt-20 text-center">
-        <div className="text-6xl">🎵</div>
-        <h1 className="text-3xl font-extrabold">HitsterApp</h1>
+      <>
         <ErrorBox error={error} />
-        <Button variant="primary" big onClick={() => run(sp.login)}>
-          Iniciar sesión con Spotify
-        </Button>
-        <Button big onClick={() => go({ name: 'ayuda' })}>
-          📖 Cómo jugar
-        </Button>
-        <p className="text-sm text-neutral-400">Se necesita una cuenta de Spotify Premium para poner la música.</p>
-      </div>
+        {screen.name === 'ayuda' ? (
+          <HowTo go={go} />
+        ) : (
+          <Home go={go} loggedIn={false} onLogin={() => run(sp.login)} onLogout={() => {}} />
+        )}
+      </>
     )
   } else if (!loaded) {
     content = <p className="pt-10 text-center text-neutral-400">Cargando…</p>
@@ -64,7 +58,7 @@ export default function App() {
     content = (
       <>
         <ErrorBox error={error} />
-        {screen.name === 'home' && <Home go={go} onLogout={() => setLoggedIn(false)} />}
+        {screen.name === 'home' && <Home go={go} loggedIn onLogin={() => run(sp.login)} onLogout={() => setLoggedIn(false)} />}
         {screen.name === 'decks' && <Decks go={go} />}
         {screen.name === 'deck' && <DeckEditor id={screen.id} go={go} />}
         {screen.name === 'setup' && <Setup go={go} />}
