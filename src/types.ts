@@ -68,4 +68,6 @@ export type Game = {
   initialIndex: number
   startedAt: number
   winnerId?: string
+  /** Estado justo antes de confirmar el último turno, para poder deshacerlo. */
+  undo?: Game
 }

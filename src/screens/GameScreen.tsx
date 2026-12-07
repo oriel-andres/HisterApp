@@ -110,6 +110,7 @@ export default function GameScreen({ go }: { go: (s: Screen) => void }) {
       setCardWinner(null)
       setGame({
         ...game,
+        undo: undefined,
         players,
         usedUris: [...game.usedUris, song.uri],
         turn: { uri: song.uri, phase: 'sonando', remaining: LIMITE_SEGUNDOS },
@@ -135,14 +136,16 @@ export default function GameScreen({ go }: { go: (s: Screen) => void }) {
   const confirmTurn = () => {
     if (!current || !cardWinner || (app && !titleWinner)) return
     sp.pause(game.deviceId).catch(() => {})
-    setGame(
-      resolveTurn(game, current, {
+    const before = { ...game, undo: undefined }
+    setGame({
+      ...resolveTurn(game, current, {
         cardWinnerId: cardWinner === NOBODY ? null : cardWinner,
         titleWinnerId: titleWinner === NOBODY ? null : titleWinner,
         titleChallengers: challengers,
         timelineBettors: bettors,
       }),
-    )
+      undo: before,
+    })
     setTitleWinner(null)
     setCardWinner(null)
   }
@@ -181,6 +184,9 @@ export default function GameScreen({ go }: { go: (s: Screen) => void }) {
           <Button variant="primary" big onClick={() => playNext()} disabled={busy}>
             {busy ? 'Conectando…' : '▶ Siguiente canción'}
           </Button>
+        )}
+        {!turn && game.undo && (
+          <Button onClick={() => setGame(game.undo!)}>↩ Deshacer: volver a corregir el turno anterior</Button>
         )}
 
         {turn && turn.phase !== 'revelada' && (
@@ -395,6 +401,7 @@ function Finished({
         </Card>
       )}
 
+      {game.undo && <Button onClick={() => setGame(game.undo!)}>↩ Deshacer el último turno</Button>}
       <Button variant="primary" big onClick={() => leave({ name: 'setup' })}>
         Nueva partida
       </Button>
