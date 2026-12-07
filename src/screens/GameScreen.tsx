@@ -247,7 +247,15 @@ export default function GameScreen({ go }: { go: (s: Screen) => void }) {
               </Section>
             )}
 
-            <Button variant="reveal" big onClick={() => updateTurn({ phase: 'revelada' })}>
+            <Button
+              variant="reveal"
+              big
+              onClick={() => {
+                // Al revelar se detiene la música para resolver el turno en silencio.
+                if (turn.phase === 'sonando') sp.pause(game.deviceId).catch(() => {})
+                updateTurn({ phase: 'revelada' })
+              }}
+            >
               Revelar
             </Button>
             <Button onClick={() => playNext(app)} disabled={!canSkip || busy}>
