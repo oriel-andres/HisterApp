@@ -6,6 +6,7 @@ import { useStore } from '../store'
 import type { Deck, Song } from '../types'
 import { Button, Card, ErrorBox, Header, inputCls } from '../ui'
 import { useAsync } from '../useAsync'
+import { originalYear } from '../musicbrainz'
 import type { Screen } from '../App'
 
 export default function DeckEditor({ id, go }: { id: string; go: (s: Screen) => void }) {
@@ -43,6 +44,7 @@ export default function DeckEditor({ id, go }: { id: string; go: (s: Screen) => 
         <p className="text-sm text-neutral-400">
           {deck.songs.length} canciones · revisa los años: Spotify a veces trae el de un remaster o recopilatorio.
         </p>
+        <FixYears deck={deck} onDone={(songs) => update({ songs })} />
       </Card>
 
       <DeckGenerator
@@ -140,5 +142,42 @@ export default function DeckEditor({ id, go }: { id: string; go: (s: Screen) => 
         {inUse ? 'Mazo en uso en la partida actual' : 'Eliminar mazo'}
       </Button>
     </>
+  )
+}
+
+/** Corrige con MusicBrainz los años que siguen siendo los de Spotify (no editados a mano). */
+function FixYears({ deck, onDone }: { deck: Deck; onDone: (songs: Song[]) => void }) {
+  const [state, setState] = useState<{ done: number; total: number; fixed: number } | null>(null)
+  const pending = deck.songs.filter((s) => s.year === s.spotifyYear)
+  const running = state !== null && state.done < state.total
+
+  const start = async () => {
+    const years = new Map<string, number>()
+    let fixed = 0
+    setState({ done: 0, total: pending.length, fixed })
+    for (let i = 0; i < pending.length; i++) {
+      const s = pending[i]
+      try {
+        const y = await originalYear(s.title, s.artists)
+        if (y && y < s.year) {
+          years.set(s.uri, y)
+          fixed++
+        }
+      } catch {
+        /* sin conexión con MusicBrainz: se deja como está */
+      }
+      setState({ done: i + 1, total: pending.length, fixed })
+    }
+    // Se aplica sobre el mazo al terminar; solo cambia las que no se editaron entretanto.
+    onDone(deck.songs.map((s) => (years.has(s.uri) && s.year === s.spotifyYear ? { ...s, year: years.get(s.uri)! } : s)))
+  }
+
+  if (state && !running) {
+    return <p className="text-sm text-emerald-400">✓ Años revisados: {state.fixed} corregidos (marcados en ámbar).</p>
+  }
+  return (
+    <Button onClick={start} disabled={running || !pending.length}>
+      {running ? `Revisando años… ${state!.done} de ${state!.total}` : `🔎 Corregir años con MusicBrainz (${pending.length})`}
+    </Button>
   )
 }

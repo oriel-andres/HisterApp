@@ -1,7 +1,5 @@
 import { useState } from 'react'
-import * as sp from '../spotify'
-import { generate, GENRE_SUGGESTIONS, type GeneratorOptions } from '../generator'
-import { trackToSong } from '../songs'
+import { generate, GENRE_SUGGESTIONS, type GeneratorOptions, type Progress } from '../generator'
 import type { Song } from '../types'
 import { Button, Card, ErrorBox, inputCls } from '../ui'
 import { useAsync } from '../useAsync'
@@ -19,10 +17,11 @@ export default function DeckGenerator({ existing, onAdd }: { existing: Set<strin
     popularOnly: true,
     excludeVersions: true,
     maxPerArtist: 2,
+    originalYear: true,
   })
   const [customGenre, setCustomGenre] = useState('')
-  const [progress, setProgress] = useState(0)
-  const [preview, setPreview] = useState<sp.Track[] | null>(null)
+  const [progress, setProgress] = useState<Progress>({ found: 0, checked: 0 })
+  const [preview, setPreview] = useState<Song[] | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const { error, busy, run } = useAsync()
 
@@ -33,7 +32,7 @@ export default function DeckGenerator({ existing, onAdd }: { existing: Set<strin
 
   const start = () =>
     run(async () => {
-      setProgress(0)
+      setProgress({ found: 0, checked: 0 })
       setPreview(null)
       const tracks = await generate(opts, existing, setProgress)
       if (!tracks.length) throw new Error('No se encontraron canciones con esos filtros. Prueba ampliar años o géneros.')
@@ -43,7 +42,7 @@ export default function DeckGenerator({ existing, onAdd }: { existing: Set<strin
 
   const add = () => {
     if (!preview) return
-    onAdd(preview.filter((t) => selected.has(t.uri)).map(trackToSong))
+    onAdd(preview.filter((t) => selected.has(t.uri)))
     setPreview(null)
     setOpen(false)
   }
@@ -116,6 +115,10 @@ export default function DeckGenerator({ existing, onAdd }: { existing: Set<strin
             Solo canciones populares (las más escuchadas)
           </label>
           <label className="flex items-center gap-2">
+            <input type="checkbox" className="w-5 h-5" checked={opts.originalYear} onChange={(e) => set('originalYear', e.target.checked)} />
+            Usar el año original de la canción (MusicBrainz; más lento, pero incluye recopilatorios y corrige remasters)
+          </label>
+          <label className="flex items-center gap-2">
             <input type="checkbox" className="w-5 h-5" checked={opts.excludeVersions} onChange={(e) => set('excludeVersions', e.target.checked)} />
             Excluir versiones en vivo, karaoke, acústicas y covers
           </label>
@@ -125,7 +128,9 @@ export default function DeckGenerator({ existing, onAdd }: { existing: Set<strin
           </label>
 
           <Button variant="primary" big onClick={start} disabled={busy || opts.yearFrom > opts.yearTo}>
-            {busy ? `Buscando… ${progress} de ${opts.count}` : 'Generar'}
+            {busy
+              ? `Buscando… ${progress.found} de ${opts.count}${opts.originalYear ? ` · ${progress.checked} revisadas` : ''}`
+              : 'Generar'}
           </Button>
           <p className="text-xs text-neutral-400">
             Spotify entrega 10 resultados por consulta, así que la app hace varias búsquedas; puede tardar unos segundos.
@@ -151,7 +156,6 @@ export default function DeckGenerator({ existing, onAdd }: { existing: Set<strin
           </div>
           <div className="flex flex-col gap-2 max-h-[50vh] overflow-y-auto">
             {preview.map((t) => {
-              const s = trackToSong(t)
               const on = selected.has(t.uri)
               return (
                 <label key={t.uri} className={`flex items-center gap-3 ${on ? '' : 'opacity-40'}`}>
@@ -166,11 +170,12 @@ export default function DeckGenerator({ existing, onAdd }: { existing: Set<strin
                       setSelected(next)
                     }}
                   />
-                  {s.cover && <img src={s.cover} alt="" className="w-10 h-10 rounded" />}
+                  {t.cover && <img src={t.cover} alt="" className="w-10 h-10 rounded" />}
                   <div className="flex-1 min-w-0">
-                    <div className="truncate">{s.title}</div>
+                    <div className="truncate">{t.title}</div>
                     <div className="text-sm text-neutral-400 truncate">
-                      {s.artists} · {s.year}
+                      {t.artists} · {t.year}
+                      {t.year !== t.spotifyYear && <span className="text-neutral-500"> (álbum {t.spotifyYear})</span>}
                     </div>
                   </div>
                 </label>
