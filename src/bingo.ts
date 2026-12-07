@@ -125,6 +125,50 @@ const norm = (s: string) =>
     .replace(/\s+/g, ' ')
     .trim()
 
+// Palabras que no cuentan al comparar textos ("Jarabe Palo" = "Jarabe de Palo").
+const STOPWORDS = new Set(['de', 'del', 'la', 'el', 'los', 'las', 'y', 'e', 'the', 'a', 'of', 'and', 'feat', 'ft'])
+const words = (s: string) => norm(s.replace(/&/g, ' ')).split(' ').filter((w) => w && !STOPWORDS.has(w))
+
+function levenshtein(a: string, b: string) {
+  const d = Array.from({ length: b.length + 1 }, (_, i) => i)
+  for (let i = 1; i <= a.length; i++) {
+    let prev = d[0]
+    d[0] = i
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = d[j]
+      d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1))
+      prev = tmp
+    }
+  }
+  return d[b.length]
+}
+
+/**
+ * Corrección flexible de título/artista:
+ * - Se ignoran tildes, mayúsculas, signos y palabras como "de", "la", "the".
+ * - Correcta si coincide o la diferencia es de pocas letras (≥ 85 % de parecido).
+ * - Dudosa (decide el anfitrión) si se parece bastante (≥ 60 %) o comparte una
+ *   palabra importante, o si una contiene a la otra.
+ */
+export function gradeText(value: string, targets: string[]): boolean | 'dudosa' {
+  const v = words(value).join(' ')
+  if (!v) return false
+  let best = 0
+  let shared = false
+  for (const t of targets) {
+    const tw = words(t)
+    const tj = tw.join(' ')
+    if (!tj) continue
+    if (tj === v) return true
+    best = Math.max(best, 1 - levenshtein(v, tj) / Math.max(v.length, tj.length))
+    const vw = v.split(' ')
+    if (tw.some((w) => w.length >= 4 && vw.includes(w)) || (v.length >= 3 && tj.includes(v)) || v.includes(tj)) shared = true
+  }
+  if (best >= 0.85) return true
+  if (best >= 0.6 || shared) return 'dudosa'
+  return false
+}
+
 /**
  * Casillas que gana la respuesta: 0, 1, o 2 (duración exacta al segundo),
  * o 'dudosa' cuando el anfitrión debe decidir (solo texto).
@@ -152,13 +196,8 @@ export function grade(cat: Category, s: RevealSong, value: string): boolean | 'd
       return Math.abs(n - s.year) <= (cat.margin ?? 0)
     case 'titulo':
     case 'artista': {
-      const v = norm(value)
-      if (!v) return false
       const targets = cat.kind === 'titulo' ? [s.title] : s.artists.split(',').concat(s.artists)
-      const ts = targets.map(norm).filter(Boolean)
-      if (ts.includes(v)) return true
-      if (ts.some((t) => (t.includes(v) && v.length >= 3) || v.includes(t))) return 'dudosa'
-      return false
+      return gradeText(value, targets)
     }
   }
 }
