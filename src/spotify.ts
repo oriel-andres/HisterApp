@@ -131,7 +131,7 @@ export const SEARCH_PAGE = 10
 
 export async function searchTracks(q: string, offset = 0) {
   const res = await api<{ tracks: { items: Track[]; next: string | null } }>(
-    `/search?type=track&limit=${SEARCH_PAGE}&offset=${offset}&market=from_token&q=${encodeURIComponent(q)}`,
+    `/search?type=track&limit=${SEARCH_PAGE}&offset=${offset}&q=${encodeURIComponent(q)}`,
   )
   return { items: res?.tracks.items ?? [], hasMore: !!res?.tracks.next }
 }
