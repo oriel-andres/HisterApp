@@ -11,7 +11,7 @@ export default function Home({ go, onLogout }: { go: (s: Screen) => void; onLogo
     <>
       <div className="text-center pt-10 pb-4">
         <div className="text-6xl">🎵</div>
-        <h1 className="text-3xl font-extrabold mt-2">HisterApp</h1>
+        <h1 className="text-3xl font-extrabold mt-2">HitsterApp</h1>
         <p className="text-neutral-400">Tus canciones, tu línea de tiempo</p>
       </div>
 

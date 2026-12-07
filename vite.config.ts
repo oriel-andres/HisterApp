@@ -14,8 +14,8 @@ export default defineConfig(({ command }) => ({
       registerType: 'autoUpdate',
       includeAssets: ['apple-touch-icon.png'],
       manifest: {
-        name: 'HisterApp',
-        short_name: 'HisterApp',
+        name: 'HitsterApp',
+        short_name: 'HitsterApp',
         description: 'Juego de línea de tiempo musical con tus propias playlists',
         lang: 'es',
         theme_color: '#0a0a0a',

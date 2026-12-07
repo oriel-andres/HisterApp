@@ -41,15 +41,21 @@ export default function App() {
   let content
   if (!sp.hasClientId()) {
     content = <p className="pt-10">Falta configurar VITE_SPOTIFY_CLIENT_ID en .env.local.</p>
+  } else if (!loggedIn && screen.name === 'ayuda') {
+    content = <HowTo go={go} />
   } else if (!loggedIn) {
     content = (
       <div className="flex flex-col gap-4 pt-20 text-center">
         <div className="text-6xl">🎵</div>
-        <h1 className="text-3xl font-extrabold">HisterApp</h1>
+        <h1 className="text-3xl font-extrabold">HitsterApp</h1>
         <ErrorBox error={error} />
         <Button variant="primary" big onClick={() => run(sp.login)}>
           Iniciar sesión con Spotify
         </Button>
+        <Button big onClick={() => go({ name: 'ayuda' })}>
+          📖 Cómo jugar
+        </Button>
+        <p className="text-sm text-neutral-400">Se necesita una cuenta de Spotify Premium para poner la música.</p>
       </div>
     )
   } else if (!loaded) {

@@ -1,4 +1,4 @@
-// Modelo de datos de HisterApp. Todo se guarda localmente en IndexedDB.
+// Modelo de datos de HitsterApp. Todo se guarda localmente en IndexedDB.
 
 export type Song = {
   uri: string
