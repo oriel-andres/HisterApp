@@ -1,3 +1,4 @@
+import HowTo from './screens/HowTo'
 import { useEffect, useState } from 'react'
 import * as sp from './spotify'
 import { useStore } from './store'
@@ -17,6 +18,7 @@ export type Screen =
   | { name: 'setup' }
   | { name: 'game' }
   | { name: 'bingo' }
+  | { name: 'ayuda' }
 
 export default function App() {
   const { loaded } = useStore()
@@ -62,6 +64,7 @@ export default function App() {
         {screen.name === 'setup' && <Setup go={go} />}
         {screen.name === 'game' && <GameScreen go={go} />}
         {screen.name === 'bingo' && <BingoHost go={go} />}
+        {screen.name === 'ayuda' && <HowTo go={go} />}
       </>
     )
   }

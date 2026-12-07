@@ -40,6 +40,10 @@ export default function Home({ go, onLogout }: { go: (s: Screen) => void; onLogo
         Mis mazos ({decks.length})
       </Button>
 
+      <Button big onClick={() => go({ name: 'ayuda' })}>
+        📖 Cómo jugar
+      </Button>
+
       <Button
         variant="ghost"
         className="mt-6"
