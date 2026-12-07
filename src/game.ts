@@ -89,13 +89,18 @@ export type TurnOutcome = {
 
 /**
  * Cierra el turno. Fichas (solo modo "en la app"):
- * - Título/autor: el jugador de turno gana 1 si acierta. Cada retador gana 1 si es
- *   quien acertó; si no, pierde la ficha apostada.
+ * - Título/autor: responden en orden (jugador de turno, luego retadores en el orden
+ *   marcado) y la ronda se corta en el primero que acierta. Quien acierta gana 1;
+ *   los retadores que respondieron antes y fallaron pierden su ficha; los que no
+ *   alcanzaron a responder la recuperan (sin cambio).
  * - Línea de tiempo: todo el que puso ficha la pierde, gane o no la carta.
  */
 export function resolveTurn(game: Game, song: Song, o: TurnOutcome): Game {
   const turnPlayer = game.players[game.turnIndex]
   const app = game.tokensMode === 'app'
+  const answerOrder = [turnPlayer.id, ...o.titleChallengers]
+  // Si nadie acertó, todos respondieron y fallaron.
+  const winnerPos = o.titleWinnerId ? answerOrder.indexOf(o.titleWinnerId) : answerOrder.length
   const players = game.players.map((p) => {
     let cards = p.cards
     let tokens = p.tokens
@@ -105,7 +110,8 @@ export function resolveTurn(game: Game, song: Song, o: TurnOutcome): Game {
     }
     if (app) {
       if (p.id === turnPlayer.id && o.titleWinnerId === p.id) tokens += 1
-      if (o.titleChallengers.includes(p.id)) tokens += o.titleWinnerId === p.id ? 1 : -1
+      const pos = o.titleChallengers.includes(p.id) ? answerOrder.indexOf(p.id) : -1
+      if (pos > 0) tokens += pos === winnerPos ? 1 : pos < winnerPos ? -1 : 0
       if (o.timelineBettors.includes(p.id)) tokens -= 1
     }
     return { ...p, cards, tokens: Math.max(0, tokens) }

@@ -274,7 +274,10 @@ export default function GameScreen({ go }: { go: (s: Screen) => void }) {
                   Nadie
                 </Option>
                 {challengers.length > 0 && (
-                  <p className="text-xs text-neutral-400">Los retadores que no acierten pierden su ficha.</p>
+                  <p className="text-xs text-neutral-400">
+                    Gana el primero en acertar. Los retadores que respondieron antes y fallaron pierden su ficha; los que no
+                    alcanzaron a responder la recuperan.
+                  </p>
                 )}
               </Section>
             )}
