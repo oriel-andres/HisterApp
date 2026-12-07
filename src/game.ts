@@ -44,11 +44,21 @@ export function createGame(opts: {
   deviceId: string
   deviceName: string
 }): Game {
-  const used: string[] = []
+  // Carta inicial: solo un año al azar dentro del rango de años del mazo (sin canción).
+  const years = opts.deck.songs.map((s) => s.year).filter((y) => y > 0)
+  const min = years.length ? Math.min(...years) : 1960
+  const max = years.length ? Math.max(...years) : 2020
+  const taken = new Set<number>()
   const players: Player[] = opts.names.map((name) => {
-    const song = pickSong(opts.deck.songs, used)!
-    used.push(song.uri)
-    return { id: uid(), name, cards: [toCard(song, 'inicial')], tokens: FICHAS_INICIALES }
+    let year = 0
+    for (let i = 0; i < 20; i++) {
+      year = min + Math.floor(Math.random() * (max - min + 1))
+      if (!taken.has(year)) break
+    }
+    taken.add(year)
+    const id = uid()
+    const card: CardWon = { uri: `inicial:${id}`, title: 'Año inicial', artists: '', year, how: 'inicial' }
+    return { id, name, cards: [card], tokens: FICHAS_INICIALES }
   })
   return {
     id: uid(),
@@ -59,7 +69,7 @@ export function createGame(opts: {
     tokensMode: opts.tokensMode,
     target: opts.target,
     turnIndex: 0,
-    usedUris: used,
+    usedUris: [],
     turn: null,
     unclaimed: [],
     status: 'iniciales',

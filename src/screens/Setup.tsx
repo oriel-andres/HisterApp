@@ -35,10 +35,10 @@ export default function Setup({ go }: { go: (s: Screen) => void }) {
   }
 
   const deck = decks.find((d) => d.id === deckId)
-  const needed = names.length + 1
+  const needed = 1
   const problems = [
     names.length < 2 && 'Agrega al menos 2 jugadores.',
-    deck && deck.songs.length < needed && `El mazo necesita al menos ${needed} canciones.`,
+    deck && deck.songs.length < needed && 'El mazo no tiene canciones.',
     !deviceId && 'Elige dónde suena la música.',
   ].filter(Boolean) as string[]
 
@@ -47,13 +47,7 @@ export default function Setup({ go }: { go: (s: Screen) => void }) {
       if (!deck) return
       const device = devices.find((d) => d.id === deviceId)!
       const game = createGame({ deck, names, tokensMode, target, deviceId, deviceName: device.name })
-      // Las cartas iniciales cuentan como canciones que ya sonaron.
-      const initial = new Set(game.usedUris)
-      await saveDeck({
-        ...deck,
-        playedOn: [...deck.playedOn, new Date().toISOString()],
-        songs: deck.songs.map((s) => (initial.has(s.uri) ? { ...s, playCount: s.playCount + 1 } : s)),
-      })
+      await saveDeck({ ...deck, playedOn: [...deck.playedOn, new Date().toISOString()] })
       setGame(game)
       go({ name: 'game' })
     })

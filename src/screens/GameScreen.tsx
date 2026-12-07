@@ -47,7 +47,7 @@ export default function GameScreen({ go }: { go: (s: Screen) => void }) {
 
   const songOf = (uri: string) => deck.songs.find((s) => s.uri === uri)
 
-  if (game.status === 'iniciales') return <InitialCards game={game} songOf={songOf} setGame={setGame} />
+  if (game.status === 'iniciales') return <InitialCards game={game} setGame={setGame} />
   if (game.status === 'terminada') return <Finished game={game} songOf={songOf} go={go} setGame={setGame} />
 
   const turnPlayer = game.players[game.turnIndex]
@@ -241,33 +241,23 @@ export default function GameScreen({ go }: { go: (s: Screen) => void }) {
   )
 }
 
-function InitialCards({
-  game,
-  songOf,
-  setGame,
-}: {
-  game: Game
-  songOf: (uri: string) => Song | undefined
-  setGame: (g: Game) => void
-}) {
-  const player = game.players[game.initialIndex]
-  const card = player.cards[0]
-  const song = songOf(card.uri)
-  const last = game.initialIndex === game.players.length - 1
+function InitialCards({ game, setGame }: { game: Game; setGame: (g: Game) => void }) {
   return (
     <>
-      <p className="text-center text-neutral-400 pt-8">Carta inicial</p>
-      <p className="text-center text-3xl font-extrabold -mt-2">{player.name}</p>
-      <Card>
-        <SongCard song={{ ...card, cover: song?.cover }} />
-        <p className="text-center text-sm text-neutral-400">Anota el año en tu primer papel.</p>
-      </Card>
-      <Button
-        variant="primary"
-        big
-        onClick={() => setGame(last ? { ...game, status: 'jugando' } : { ...game, initialIndex: game.initialIndex + 1 })}
-      >
-        {last ? '¡A jugar!' : `Siguiente: ${game.players[game.initialIndex + 1].name}`}
+      <div className="text-center pt-8">
+        <p className="text-neutral-400">Año inicial de cada línea de tiempo</p>
+        <p className="text-sm text-neutral-500">Anótenlo en su primer papel.</p>
+      </div>
+      <div className="rounded-2xl bg-neutral-900 divide-y divide-neutral-800">
+        {game.players.map((p) => (
+          <div key={p.id} className="flex items-center justify-between px-5 py-4">
+            <span className="text-xl font-semibold">{p.name}</span>
+            <span className="text-4xl font-black text-amber-400 tabular-nums">{p.cards[0].year}</span>
+          </div>
+        ))}
+      </div>
+      <Button variant="primary" big onClick={() => setGame({ ...game, status: 'jugando' })}>
+        ¡A jugar!
       </Button>
     </>
   )
