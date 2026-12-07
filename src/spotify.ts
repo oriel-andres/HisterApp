@@ -174,7 +174,14 @@ export async function getPlaylistTracks(playlistId: string): Promise<Track[]> {
       }
       return tracks
     } catch (e) {
-      if (endpoint === 'tracks') throw e
+      if (endpoint === 'tracks') {
+        if (String(e).includes('403'))
+          throw new Error(
+            'Spotify no deja a esta app leer listas de otras personas (solo las tuyas o colaborativas). ' +
+              'En Spotify abre la lista → ⋯ → Agregar a otra playlist → Nueva playlist, y luego importa esa copia.',
+          )
+        throw e
+      }
     }
   }
   return tracks
