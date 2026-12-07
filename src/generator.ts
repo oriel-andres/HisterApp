@@ -57,65 +57,58 @@ const norm = (s: string) =>
     .replace(/\s*[-(\[].*$/, '') // quita "- Remastered 2011", "(feat. ...)" etc.
     .trim()
 
-/** Cuántas páginas de 10 pedir como máximo por consulta (para no abusar de la API). */
-const MAX_PAGES_PER_QUERY = 30
+/** Máximo de páginas de 10 resultados por consulta (Spotify no entrega más de ~1000). */
+const MAX_PAGES_PER_QUERY = 100
 
+/**
+ * Busca hasta reunir `count` canciones válidas (año, versión, sin duplicados y
+ * respetando el máximo por artista). Recorre los estilos por turnos, una página
+ * a la vez, para que el mazo quede mezclado. onProgress(encontradas válidas).
+ */
 export async function generate(
   opts: GeneratorOptions,
   exclude: Set<string>,
   onProgress: (found: number) => void,
 ): Promise<sp.Track[]> {
   const yearFilter = `year:${opts.yearFrom}-${opts.yearTo}`
-  const queries = (opts.genres.length ? opts.genres : ['']).map((g) =>
-    [opts.keywords.trim(), g && `genre:"${g}"`, yearFilter].filter(Boolean).join(' '),
-  )
-  // Pedimos más de lo necesario para poder filtrar y elegir los más populares.
-  const wanted = Math.ceil((opts.count * 2.5) / queries.length)
+  const queries = (opts.genres.length ? opts.genres : ['']).map((g) => ({
+    q: [opts.keywords.trim(), g && `genre:"${g}"`, yearFilter].filter(Boolean).join(' '),
+    page: 0,
+    done: false,
+  }))
 
-  const candidates: sp.Track[] = []
+  const result: sp.Track[] = []
   const seenUri = new Set(exclude)
   const seenTitle = new Set<string>()
+  const perArtist = new Map<string, number>()
 
-  for (const q of queries) {
-    let taken = 0
-    for (let page = 0; page < MAX_PAGES_PER_QUERY && taken < wanted; page++) {
-      const { items, hasMore } = await sp.searchTracks(q, page * sp.SEARCH_PAGE)
+  while (result.length < opts.count && queries.some((q) => !q.done)) {
+    for (const query of queries) {
+      if (query.done || result.length >= opts.count) continue
+      const { items, hasMore } = await sp.searchTracks(query.q, query.page * sp.SEARCH_PAGE)
+      query.page++
+      if (!hasMore || !items.length || query.page >= MAX_PAGES_PER_QUERY) query.done = true
+
       for (const t of items) {
-        const key = `${norm(t.name)}|${norm(t.artists[0]?.name ?? '')}`
+        if (result.length >= opts.count) break
+        // Con "populares", descartar las de baja popularidad si Spotify entrega el dato.
+        if (opts.popularOnly && typeof t.popularity === 'number' && t.popularity < 40) continue
+        const artist = t.artists[0]?.name ?? ''
+        const key = `${norm(t.name)}|${norm(artist)}`
         if (seenUri.has(t.uri) || seenTitle.has(key)) continue
         if (opts.excludeVersions && (VERSION_RE.test(t.name) || VERSION_RE.test(t.album.name))) continue
         const year = parseInt(t.album.release_date.slice(0, 4), 10)
         if (year < opts.yearFrom || year > opts.yearTo) continue
+        if ((perArtist.get(artist) ?? 0) >= opts.maxPerArtist) continue
         seenUri.add(t.uri)
         seenTitle.add(key)
-        candidates.push(t)
-        taken++
+        perArtist.set(artist, (perArtist.get(artist) ?? 0) + 1)
+        result.push(t)
       }
-      onProgress(candidates.length)
-      if (!hasMore) break
+      onProgress(result.length)
     }
   }
-
-  // Orden: por popularidad si Spotify la entrega; si no, se mantiene el orden de
-  // relevancia de la búsqueda (que ya favorece lo más escuchado).
-  const hasPopularity = candidates.some((t) => typeof t.popularity === 'number')
-  let ordered = candidates
-  if (opts.popularOnly && hasPopularity) {
-    ordered = [...candidates].sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0))
-  } else if (!opts.popularOnly) {
-    ordered = [...candidates].sort(() => Math.random() - 0.5)
-  }
-
-  // Variedad: máximo N canciones por artista.
-  const perArtist = new Map<string, number>()
-  const result: sp.Track[] = []
-  for (const t of ordered) {
-    const artist = t.artists[0]?.name ?? ''
-    const n = perArtist.get(artist) ?? 0
-    if (n >= opts.maxPerArtist) continue
-    perArtist.set(artist, n + 1)
-    result.push(t)
-    if (result.length >= opts.count) break
-  }
-  return result
+  // La búsqueda de Spotify ordena por relevancia (favorece lo más escuchado);
+  // sin "populares" se mezcla para no dejar siempre los mismos primeros.
+  return opts.popularOnly ? result : [...result].sort(() => Math.random() - 0.5)
 }

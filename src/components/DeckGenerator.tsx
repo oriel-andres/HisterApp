@@ -125,7 +125,7 @@ export default function DeckGenerator({ existing, onAdd }: { existing: Set<strin
           </label>
 
           <Button variant="primary" big onClick={start} disabled={busy || opts.yearFrom > opts.yearTo}>
-            {busy ? `Buscando… ${progress} encontradas` : 'Generar'}
+            {busy ? `Buscando… ${progress} de ${opts.count}` : 'Generar'}
           </Button>
           <p className="text-xs text-neutral-400">
             Spotify entrega 10 resultados por consulta, así que la app hace varias búsquedas; puede tardar unos segundos.
@@ -136,7 +136,10 @@ export default function DeckGenerator({ existing, onAdd }: { existing: Set<strin
       {preview && (
         <>
           <p className="text-sm text-neutral-300">
-            {preview.length} canciones encontradas · {selected.size} seleccionadas. Desmarca las que no quieras.
+            {preview.length < opts.count
+              ? `Spotify solo tenía ${preview.length} canciones que cumplen los filtros (pediste ${opts.count}). Prueba ampliar años, estilos o el máximo por artista.`
+              : `${preview.length} canciones encontradas.`}{' '}
+            {selected.size} seleccionadas. Desmarca las que no quieras.
           </p>
           <div className="flex gap-2">
             <Button className="flex-1" onClick={() => setSelected(new Set(preview.map((t) => t.uri)))}>
