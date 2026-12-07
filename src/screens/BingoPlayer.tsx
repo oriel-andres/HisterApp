@@ -1,7 +1,7 @@
 // Modo Bingo: pantalla del jugador (celular). No requiere Spotify.
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { rpc, hasSupabase } from '../supabase'
-import { CATEGORIES, COLOR_STYLE, correctLabel, DECADES, decadeLabel, type Category } from '../bingo'
+import { answerLabel, CATEGORIES, COLOR_STYLE, correctLabel, DECADES, decadeLabel, findLine, type Category } from '../bingo'
 import { useBingoRoom, useCountdown } from '../useBingoRoom'
 import BingoBoard from '../components/BingoBoard'
 import { Button, Card, ErrorBox, inputCls } from '../ui'
@@ -69,6 +69,7 @@ function Game({ me, onLeave }: { me: Me; onLeave: () => void }) {
   const { room, players } = useBingoRoom(me.roomId)
   const player = players.find((p) => p.id === me.playerId)
   const { error, busy, run } = useAsync()
+  const [sent, setSent] = useState<{ round: number; value: string } | null>(null)
   const round = room?.round ?? null
   const remaining = useCountdown(round?.phase === 'respondiendo' ? round.deadline : undefined)
 
@@ -86,13 +87,21 @@ function Game({ me, onLeave }: { me: Me; onLeave: () => void }) {
   const cat = round ? CATEGORIES[room.side][round.color] : null
   const answered = player.answered_round === room.round_no
   const result = player.last_result?.round === room.round_no ? player.last_result : null
-  const canMark = round?.phase === 'corregida' && player.can_mark_round === room.round_no
+  const marking = round?.phase === 'corregida' && player.can_mark_round === room.round_no
   const freeOfColor = round ? player.board.some((c) => c.c === round.color && !c.m) : false
-  const winner = players.find((p) => p.id === room.winner_id)
+  const canPick = marking && player.marks_left > 0 && freeOfColor && !busy
+  const myLine = findLine(player.board)
+  const winners = room.winners ?? []
+  const iWon = winners.some((w) => w.id === player.id)
+  const myAnswer = sent?.round === room.round_no ? sent.value : null
 
   const submit = (value: string) =>
-    run(() => rpc('bingo_submit_answer', { p_player: me.playerId, p_token: me.token, p_value: value }))
+    run(async () => {
+      await rpc('bingo_submit_answer', { p_player: me.playerId, p_token: me.token, p_value: value })
+      setSent({ round: room.round_no, value })
+    })
   const mark = (cell: number) => run(() => rpc('bingo_mark', { p_player: me.playerId, p_token: me.token, p_cell: cell }))
+  const unmark = (cell: number) => run(() => rpc('bingo_unmark', { p_player: me.playerId, p_token: me.token, p_cell: cell }))
 
   return (
     <main className="mx-auto max-w-md px-4 pb-10 flex flex-col gap-4 pt-[max(env(safe-area-inset-top),12px)]">
@@ -107,9 +116,15 @@ function Game({ me, onLeave }: { me: Me; onLeave: () => void }) {
 
         {room.status === 'terminada' && (
           <>
-            <div className="text-5xl">{winner?.id === player.id ? '🏆' : '🎉'}</div>
+            <div className="text-5xl">{iWon ? '🏆' : '🎉'}</div>
             <p className="text-2xl font-black">
-              {winner ? (winner.id === player.id ? '¡Hiciste BINGO!' : `¡${winner.name} hizo BINGO!`) : 'Partida terminada'}
+              {iWon
+                ? winners.length > 1
+                  ? '¡BINGO compartido!'
+                  : '¡Hiciste BINGO!'
+                : winners.length
+                  ? `¡BINGO de ${winners.map((w) => players.find((p) => p.id === w.id)?.name).join(' y ')}!`
+                  : 'Partida terminada'}
             </p>
           </>
         )}
@@ -120,15 +135,23 @@ function Game({ me, onLeave }: { me: Me; onLeave: () => void }) {
 
             {round.phase === 'respondiendo' &&
               (answered ? (
-                <p className="text-emerald-400 font-semibold">Respuesta enviada ✓ · espera la revelación</p>
+                <p className="text-emerald-400 font-semibold">
+                  Respuesta enviada ✓{myAnswer && ` (${answerLabel(cat, myAnswer)})`}
+                </p>
               ) : (
                 <>
                   <div className={`text-4xl font-bold tabular-nums ${remaining <= 5 ? 'text-red-400' : ''}`}>{remaining}</div>
-                  <AnswerInput key={room.round_no} cat={cat} onSubmit={submit} disabled={busy || remaining === 0} />
+                  <AnswerInput key={room.round_no} cat={cat} onSubmit={submit} disabled={busy} remaining={remaining} />
                 </>
               ))}
 
-            {round.phase !== 'respondiendo' && round.song && (
+            {round.phase === 'respuestas' && (
+              <p className="text-neutral-300">
+                ⏱️ ¡Tiempo! {answered ? 'Mira las respuestas en la pantalla.' : 'No alcanzaste a responder.'}
+              </p>
+            )}
+
+            {(round.phase === 'revelada' || round.phase === 'corregida') && round.song && (
               <div>
                 <p className="text-sm text-neutral-400">Respuesta correcta</p>
                 <p className="text-2xl font-black">{correctLabel(cat, round.song)}</p>
@@ -141,27 +164,31 @@ function Game({ me, onLeave }: { me: Me; onLeave: () => void }) {
             {round.phase === 'revelada' && <p className="text-neutral-400">Corrigiendo…</p>}
             {round.phase === 'corregida' &&
               (result?.correct ? (
-                canMark ? (
-                  freeOfColor ? (
-                    <p className="text-emerald-400 font-bold text-lg">¡Acertaste! Toca una casilla para tacharla 👇</p>
-                  ) : (
-                    <p className="text-amber-400">Acertaste, pero ya no te quedan casillas de ese color.</p>
-                  )
+                canPick ? (
+                  <p className="text-emerald-400 font-bold text-lg">
+                    {result.marks === 2 ? '¡EXACTO! ' : '¡Acertaste! '}
+                    Toca {player.marks_left === 1 ? 'una casilla' : `${player.marks_left} casillas`} para tachar 👇
+                  </p>
+                ) : marking && player.marks_left > 0 ? (
+                  <p className="text-amber-400">Acertaste, pero ya no te quedan casillas de ese color.</p>
                 ) : (
-                  <p className="text-emerald-400 font-bold">¡Acertaste! Casilla marcada ✓</p>
+                  <p className="text-emerald-400 font-bold">Listo ✓ · puedes cambiar tu casilla hasta el próximo giro</p>
                 )
               ) : (
                 <p className="text-neutral-300">No acertaste esta vez.</p>
               ))}
+            {round.phase === 'corregida' && myLine && <p className="text-amber-300 font-black text-xl">🎉 ¡Tienes línea! Esperen a que todos marquen…</p>}
           </>
         )}
       </Card>
 
       <BingoBoard
         board={player.board}
-        selectable={canMark && freeOfColor && !busy ? round!.color : null}
+        selectable={canPick ? round!.color : null}
         onPick={mark}
-        highlight={room.winner_id === player.id ? room.winning_line : null}
+        removable={marking && !busy ? player.round_marks : []}
+        onUnpick={unmark}
+        highlight={winners.find((w) => w.id === player.id)?.line ?? null}
       />
 
       <Button variant="ghost" onClick={() => confirm('¿Salir de la sala?') && onLeave()}>
@@ -171,11 +198,42 @@ function Game({ me, onLeave }: { me: Me; onLeave: () => void }) {
   )
 }
 
-function AnswerInput({ cat, onSubmit, disabled }: { cat: Category; onSubmit: (v: string) => void; disabled: boolean }) {
+/** Entrada de respuesta. Si hay algo escrito sin enviar, se envía solo al acabar el tiempo. */
+function AnswerInput({
+  cat,
+  onSubmit,
+  disabled,
+  remaining,
+}: {
+  cat: Category
+  onSubmit: (v: string) => void
+  disabled: boolean
+  remaining: number
+}) {
   const [text, setText] = useState('')
   const [min, setMin] = useState(3)
   const [sec, setSec] = useState(30)
+  const [touched, setTouched] = useState(false)
+  const autoSent = useRef(false)
   const big = 'text-2xl font-bold'
+  const isYear = cat.kind === 'anio'
+
+  const draft = (): string | null => {
+    if (cat.kind === 'duracion') return touched ? String(min * 60 + sec) : null
+    if (isYear) return text.length === 4 ? text : null
+    if (cat.kind === 'titulo' || cat.kind === 'artista') return text.trim() || null
+    return null
+  }
+
+  useEffect(() => {
+    if (remaining <= 1 && !autoSent.current) {
+      const d = draft()
+      if (d) {
+        autoSent.current = true
+        onSubmit(d)
+      }
+    }
+  }, [remaining])
 
   if (cat.kind === 'decada') {
     return (
@@ -205,7 +263,7 @@ function AnswerInput({ cat, onSubmit, disabled }: { cat: Category; onSubmit: (v:
     return (
       <div className="flex flex-col gap-3 w-full items-center">
         <div className="flex items-center gap-2">
-          <select className={sel} value={min} onChange={(e) => setMin(+e.target.value)}>
+          <select className={sel} value={min} onChange={(e) => (setMin(+e.target.value), setTouched(true))}>
             {Array.from({ length: 10 }, (_, i) => (
               <option key={i} value={i}>
                 {i}
@@ -213,22 +271,22 @@ function AnswerInput({ cat, onSubmit, disabled }: { cat: Category; onSubmit: (v:
             ))}
           </select>
           <span className={big}>:</span>
-          <select className={sel} value={sec} onChange={(e) => setSec(+e.target.value)}>
-            {Array.from({ length: 12 }, (_, i) => i * 5).map((s) => (
-              <option key={s} value={s}>
-                {String(s).padStart(2, '0')}
+          <select className={sel} value={sec} onChange={(e) => (setSec(+e.target.value), setTouched(true))}>
+            {Array.from({ length: 60 }, (_, i) => (
+              <option key={i} value={i}>
+                {String(i).padStart(2, '0')}
               </option>
             ))}
           </select>
           <span className="text-neutral-400">min : seg</span>
         </div>
+        <p className="text-xs text-neutral-400">Al segundo exacto: ¡tachas 2 casillas!</p>
         <Button variant="primary" big className="w-full" disabled={disabled} onClick={() => onSubmit(String(min * 60 + sec))}>
           Enviar
         </Button>
       </div>
     )
   }
-  const isYear = cat.kind === 'anio'
   return (
     <div className="flex flex-col gap-2 w-full">
       <input
@@ -239,12 +297,7 @@ function AnswerInput({ cat, onSubmit, disabled }: { cat: Category; onSubmit: (v:
         value={text}
         onChange={(e) => setText(isYear ? e.target.value.replace(/\D/g, '') : e.target.value)}
       />
-      <Button
-        variant="primary"
-        big
-        disabled={disabled || (isYear ? text.length !== 4 : !text.trim())}
-        onClick={() => onSubmit(text.trim())}
-      >
+      <Button variant="primary" big disabled={disabled || !draft()} onClick={() => onSubmit(draft()!)}>
         Enviar
       </Button>
     </div>

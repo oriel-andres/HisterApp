@@ -186,11 +186,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 export const transfer = (deviceId: string) =>
   api('/me/player', { method: 'PUT', body: JSON.stringify({ device_ids: [deviceId], play: false }) })
 
-export async function play(deviceId: string, uri?: string) {
+export async function play(deviceId: string, uri?: string, positionMs = 0) {
   const doPlay = () =>
     api(`/me/player/play?device_id=${deviceId}`, {
       method: 'PUT',
-      body: uri ? JSON.stringify({ uris: [uri] }) : undefined,
+      body: uri ? JSON.stringify({ uris: [uri], position_ms: positionMs }) : undefined,
     })
   try {
     return await doPlay()

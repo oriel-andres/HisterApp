@@ -11,7 +11,9 @@ import {
   COLORS,
   COLOR_STYLE,
   correctLabel,
-  grade,
+  doneMarking,
+  findLine,
+  marksFor,
   type Color,
   type RevealSong,
   type RoundState,
@@ -30,6 +32,7 @@ type Session = {
   deckId: string
   deviceId: string
   seconds: number
+  startAt: number
   usedUris: string[]
   /** Canción en juego (solo la conoce el anfitrión hasta revelar). */
   song?: RevealSong & { uri: string }
@@ -38,11 +41,15 @@ type Session = {
 const KEY = 'bingo_host'
 const loadSession = (): Session | null => {
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? 'null')
+    const s = JSON.parse(localStorage.getItem(KEY) ?? 'null')
+    return s ? { startAt: 10, ...s } : null
   } catch {
     return null
   }
 }
+
+/** Margen tras el fin del tiempo para que lleguen los envíos automáticos. */
+const GRACE_MS = 1500
 
 export default function BingoHost({ go }: { go: (s: Screen) => void }) {
   const [session, setSessionState] = useState<Session | null>(loadSession)
@@ -57,11 +64,24 @@ export default function BingoHost({ go }: { go: (s: Screen) => void }) {
 
 // ---------------------------------------------------------------- Configuración
 
+function Choice({ options, value, onChange, suffix }: { options: number[]; value: number; onChange: (n: number) => void; suffix: string }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {options.map((o) => (
+        <Button key={o} className="!px-3 !py-1.5" variant={value === o ? 'primary' : 'secondary'} onClick={() => onChange(o)}>
+          {o} {suffix}
+        </Button>
+      ))}
+    </div>
+  )
+}
+
 function Config({ go, onCreated }: { go: (s: Screen) => void; onCreated: (s: Session) => void }) {
   const { decks } = useStore()
   const [deckId, setDeckId] = useState(decks[0]?.id ?? '')
   const [side, setSide] = useState<Side>('A')
-  const [seconds, setSeconds] = useState(25)
+  const [seconds, setSeconds] = useState(45)
+  const [startAt, setStartAt] = useState(10)
   const [devices, setDevices] = useState<sp.Device[]>([])
   const [deviceId, setDeviceId] = useState('')
   const { error, busy, run } = useAsync()
@@ -79,7 +99,7 @@ function Config({ go, onCreated }: { go: (s: Screen) => void; onCreated: (s: Ses
   const create = () =>
     run(async () => {
       const r = await rpc<{ room_id: string; code: string; host_token: string }>('bingo_create_room', { p_side: side })
-      onCreated({ roomId: r.room_id, code: r.code, hostToken: r.host_token, deckId, deviceId, seconds, usedUris: [] })
+      onCreated({ roomId: r.room_id, code: r.code, hostToken: r.host_token, deckId, deviceId, seconds, startAt, usedUris: [] })
     })
 
   return (
@@ -113,15 +133,13 @@ function Config({ go, onCreated }: { go: (s: Screen) => void; onCreated: (s: Ses
             </li>
           ))}
         </ul>
-        <label className="flex items-center justify-between">
-          Segundos para responder
-          <input
-            type="number"
-            className="w-20 rounded-lg bg-neutral-800 border border-neutral-700 px-2 py-1.5 text-center"
-            value={seconds}
-            onChange={(e) => setSeconds(Math.max(10, parseInt(e.target.value, 10) || 25))}
-          />
-        </label>
+      </Card>
+      <Card>
+        <h2 className="font-semibold">Tiempo para responder</h2>
+        <Choice options={[25, 45, 60, 90, 120]} value={seconds} onChange={setSeconds} suffix="s" />
+        <h2 className="font-semibold mt-2">La canción empieza en el segundo</h2>
+        <Choice options={[0, 10, 20, 30]} value={startAt} onChange={setStartAt} suffix="" />
+        <p className="text-xs text-neutral-400">Saltar la intro ayuda a reconocerla antes.</p>
       </Card>
       <Card>
         <h2 className="font-semibold">¿Dónde suena la música?</h2>
@@ -147,7 +165,8 @@ function Config({ go, onCreated }: { go: (s: Screen) => void; onCreated: (s: Ses
 
 // ---------------------------------------------------------------- Sala
 
-type Review = { playerId: string; name: string; value: string | null; ok: boolean; doubtful: boolean }
+type Answer = { playerId: string; name: string; value: string | null }
+type Review = Answer & { marks: number; auto: number | 'dudosa' }
 
 function Room({ session, setSession, go }: { session: Session; setSession: (s: Session | null) => void; go: (s: Screen) => void }) {
   const { decks, saveDeck } = useStore()
@@ -155,9 +174,10 @@ function Room({ session, setSession, go }: { session: Session; setSession: (s: S
   const { room, players } = useBingoRoom(session.roomId)
   const { error, busy, run } = useAsync()
   const [spinColor, setSpinColor] = useState<Color | null>(null)
+  const [answers, setAnswers] = useState<Answer[] | null>(null)
   const [review, setReview] = useState<Review[] | null>(null)
   const [qr, setQr] = useState('')
-  const revealing = useRef(false)
+  const closing = useRef(false)
 
   const joinUrl = `${window.location.origin}${import.meta.env.BASE_URL}#/jugar?sala=${session.code}`
   useEffect(() => {
@@ -172,14 +192,26 @@ function Room({ session, setSession, go }: { session: Session; setSession: (s: S
   const update = (patch: Record<string, unknown>) =>
     rpc('bingo_host_update', { p_room: session.roomId, p_token: session.hostToken, p_patch: patch })
 
+  const fetchAnswers = async () => {
+    if (!room) return
+    const rows = await rpc<{ player_id: string; value: string }[]>('bingo_host_answers', {
+      p_room: session.roomId,
+      p_token: session.hostToken,
+      p_round_no: room.round_no,
+    })
+    const list = players.map((p) => ({ playerId: p.id, name: p.name, value: rows.find((r) => r.player_id === p.id)?.value ?? null }))
+    setAnswers(list)
+    return list
+  }
+
   /** Girar la bola, sortear canción y abrir la ronda. */
   const spin = () =>
     run(async () => {
       if (!room || !deck) return
+      setAnswers(null)
       setReview(null)
       const song = pickSong(deck.songs, session.usedUris)
       if (!song) throw new Error('Ya sonaron todas las canciones del mazo.')
-      // Animación de la bola mientras se prepara la canción.
       const color = COLORS[Math.floor(Math.random() * COLORS.length)]
       const spinning = (async () => {
         for (let i = 0; i < 14; i++) {
@@ -190,52 +222,75 @@ function Room({ session, setSession, go }: { session: Session; setSession: (s: S
       })()
       const durationMs = await sp.getTrackDurationMs(song.uri)
       await spinning
-      await sp.play(session.deviceId, song.uri)
+      await sp.play(session.deviceId, song.uri, Math.min(session.startAt * 1000, Math.max(0, durationMs - 30000)))
       await saveDeck({
         ...deck,
         songs: deck.songs.map((s) => (s.uri === song.uri ? { ...s, playCount: s.playCount + 1 } : s)),
       })
-      const next: Session = {
+      setSession({
         ...session,
         usedUris: [...session.usedUris, song.uri],
         song: { uri: song.uri, title: song.title, artists: song.artists, year: song.year, durationMs, cover: song.cover },
-      }
-      setSession(next)
+      })
       const r: RoundState = { color, phase: 'respondiendo', deadline: Date.now() + session.seconds * 1000 }
       await update({ status: 'jugando', round_no: room.round_no + 1, round: r })
       setSpinColor(null)
     })
 
-  /** Cierra la ronda: detiene la música, publica la canción y corrige. */
-  const reveal = () =>
+  /** Fin del tiempo: se detiene la música y se muestran las respuestas (sin corregir). */
+  const closeAnswers = () =>
     run(async () => {
-      if (!room || !round || !session.song || !cat || revealing.current) return
-      revealing.current = true
+      if (!round || closing.current) return
+      closing.current = true
       try {
         sp.pause(session.deviceId).catch(() => {})
-        const { uri: _uri, ...song } = session.song
-        await update({ round: { ...round, phase: 'revelada', song } })
-        const answers = await rpc<{ player_id: string; value: string }[]>('bingo_host_answers', {
-          p_room: session.roomId,
-          p_token: session.hostToken,
-          p_round_no: room.round_no,
-        })
-        setReview(
-          players.map((p) => {
-            const a = answers.find((x) => x.player_id === p.id)
-            const g = a ? grade(cat, song, a.value) : false
-            return { playerId: p.id, name: p.name, value: a?.value ?? null, ok: g === true, doubtful: g === 'dudosa' }
-          }),
-        )
+        await update({ round: { ...round, phase: 'respuestas' } })
+        await fetchAnswers()
       } finally {
-        revealing.current = false
+        closing.current = false
       }
     })
 
-  // Revelar automáticamente al acabar el tiempo o cuando todos respondieron.
+  // Cerrar automáticamente (con un pequeño margen para los envíos automáticos).
   useEffect(() => {
-    if (round?.phase === 'respondiendo' && (remaining === 0 || allAnswered) && !busy) reveal()
-  }, [round?.phase, remaining, allAnswered])
+    if (round?.phase !== 'respondiendo') return
+    if (allAnswered) {
+      closeAnswers()
+      return
+    }
+    const wait = round.deadline + GRACE_MS - Date.now()
+    const t = setTimeout(closeAnswers, Math.max(0, wait))
+    return () => clearTimeout(t)
+  }, [round?.phase, round?.deadline, allAnswered])
+
+  // Si se recargó la página en medio de la corrección, recuperar las respuestas.
+  useEffect(() => {
+    if ((round?.phase === 'respuestas' || round?.phase === 'revelada') && !answers && players.length) run(async () => void (await fetchAnswers()))
+  }, [round?.phase, players.length])
+
+  /** Revelar la canción y corregir automáticamente. */
+  const reveal = () =>
+    run(async () => {
+      if (!round || !session.song || !cat) return
+      const list = answers ?? (await fetchAnswers()) ?? []
+      const { uri: _uri, ...song } = session.song
+      await update({ round: { ...round, phase: 'revelada', song } })
+      setReview(
+        list.map((a) => {
+          const auto = a.value === null ? 0 : marksFor(cat, song, a.value)
+          return { ...a, auto, marks: auto === 'dudosa' ? 0 : auto }
+        }),
+      )
+    })
+
+  // Recuperar la corrección tras recargar.
+  useEffect(() => {
+    if (round?.phase === 'revelada' && !review && answers && round.song && cat)
+      setReview(answers.map((a) => {
+        const auto = a.value === null ? 0 : marksFor(cat, round.song!, a.value)
+        return { ...a, auto, marks: auto === 'dudosa' ? 0 : auto }
+      }))
+  }, [round?.phase, answers])
 
   const confirmResults = () =>
     run(async () => {
@@ -244,10 +299,18 @@ function Room({ session, setSession, go }: { session: Session; setSession: (s: S
         p_room: session.roomId,
         p_token: session.hostToken,
         p_round_no: room.round_no,
-        p_correct: review.filter((r) => r.ok).map((r) => r.playerId),
+        p_marks: Object.fromEntries(review.map((r) => [r.playerId, r.marks])),
       })
       await update({ round: { ...round, phase: 'corregida' } })
-      setReview(null)
+    })
+
+  const pendingMarkers = room && round?.phase === 'corregida' ? players.filter((p) => !doneMarking(p, room.round_no, round.color)) : []
+  const bingoPlayers = round?.phase === 'corregida' ? players.filter((p) => findLine(p.board)) : []
+
+  const declareBingo = () =>
+    run(async () => {
+      sp.pause(session.deviceId).catch(() => {})
+      await update({ status: 'terminada', winners: bingoPlayers.map((p) => ({ id: p.id, line: findLine(p.board) })) })
     })
 
   const close = () => {
@@ -260,10 +323,20 @@ function Room({ session, setSession, go }: { session: Session; setSession: (s: S
 
   if (!room) return <p className="pt-10 text-center text-neutral-400">Conectando con la sala…</p>
 
-  const winner = players.find((p) => p.id === room.winner_id)
+  const winners = (room.winners ?? []).map((w) => ({ ...w, player: players.find((p) => p.id === w.id) }))
+  const toggleMarks = (i: number) =>
+    setReview(
+      (review ?? []).map((x, j) => {
+        if (j !== i) return x
+        // Duración: 0 → 1 → 2 → 0. Resto: 0 ↔ 1.
+        const max = cat?.kind === 'duracion' ? 2 : 1
+        return { ...x, auto: x.auto === 'dudosa' ? 0 : x.auto, marks: (x.marks + 1) % (max + 1) }
+      }),
+    )
+  const doubtful = review?.some((r) => r.auto === 'dudosa') ?? false
 
   return (
-    <div className="flex flex-col gap-4 lg:max-w-none">
+    <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between pt-2">
         <button className="text-neutral-400 text-sm" onClick={close}>
           ✕ Cerrar sala
@@ -290,7 +363,9 @@ function Room({ session, setSession, go }: { session: Session; setSession: (s: S
       {room.status === 'terminada' && (
         <Card className="items-center text-center border border-amber-500">
           <div className="text-6xl">🏆</div>
-          <p className="text-3xl font-black">{winner ? `¡${winner.name} hizo BINGO!` : 'Sala cerrada'}</p>
+          <p className="text-3xl font-black">
+            {winners.length ? `¡BINGO! ${winners.map((w) => w.player?.name).join(' y ')}` : 'Sala cerrada'}
+          </p>
           <Button variant="primary" big className="w-full" onClick={() => (setSession(null), go({ name: 'bingo' }))}>
             Nueva sala
           </Button>
@@ -301,7 +376,7 @@ function Room({ session, setSession, go }: { session: Session; setSession: (s: S
         <Card className="items-center text-center">
           {spinColor ? (
             <>
-              <div className={`w-40 h-40 rounded-full ${COLOR_STYLE[spinColor].bg} shadow-2xl transition-colors`} />
+              <div className={`w-40 h-40 rounded-full ${COLOR_STYLE[spinColor].bg} shadow-2xl`} />
               <p className="text-neutral-400">Girando…</p>
             </>
           ) : round && cat ? (
@@ -317,13 +392,28 @@ function Room({ session, setSession, go }: { session: Session; setSession: (s: S
                   <p className="text-neutral-400">
                     Respondieron {players.filter((p) => p.answered_round === room.round_no).length} de {players.length}
                   </p>
-                  <Button variant="reveal" onClick={reveal} disabled={busy}>
-                    Revelar ya
+                  <Button onClick={closeAnswers} disabled={busy}>
+                    Cerrar respuestas ya
                   </Button>
                 </>
               )}
 
-              {round.phase !== 'respondiendo' && round.song && (
+              {round.phase === 'respuestas' && (
+                <div className="w-full flex flex-col gap-1.5 text-left">
+                  <p className="text-center text-neutral-400">Respuestas</p>
+                  {(answers ?? []).map((a) => (
+                    <div key={a.playerId} className="flex items-center gap-3 rounded-lg px-3 py-2 bg-neutral-800">
+                      <span className="font-semibold flex-1">{a.name}</span>
+                      <span className="text-lg">{a.value === null ? '— sin respuesta —' : answerLabel(cat, a.value)}</span>
+                    </div>
+                  ))}
+                  <Button variant="reveal" big onClick={reveal} disabled={busy || !answers}>
+                    Revelar y corregir
+                  </Button>
+                </div>
+              )}
+
+              {(round.phase === 'revelada' || round.phase === 'corregida') && round.song && (
                 <>
                   <div className="flex items-center gap-4 text-left">
                     {round.song.cover && <img src={round.song.cover} alt="" className="w-28 h-28 rounded-xl" />}
@@ -345,32 +435,39 @@ function Room({ session, setSession, go }: { session: Session; setSession: (s: S
                   {review.map((r, i) => (
                     <button
                       key={r.playerId}
-                      onClick={() => setReview(review.map((x, j) => (j === i ? { ...x, ok: !x.ok, doubtful: false } : x)))}
+                      onClick={() => toggleMarks(i)}
                       className={`flex items-center gap-3 rounded-lg px-3 py-2 ${
-                        r.doubtful ? 'bg-amber-900/60 border border-amber-500' : r.ok ? 'bg-emerald-900/60' : 'bg-neutral-800'
+                        r.auto === 'dudosa' ? 'bg-amber-900/60 border border-amber-500' : r.marks ? 'bg-emerald-900/60' : 'bg-neutral-800'
                       }`}
                     >
-                      <span className="text-xl">{r.doubtful ? '❓' : r.ok ? '✅' : '❌'}</span>
+                      <span className="text-xl">{r.auto === 'dudosa' ? '❓' : r.marks ? '✅' : '❌'}</span>
                       <span className="font-semibold flex-1">{r.name}</span>
                       <span className="text-neutral-300">{r.value === null ? '— sin respuesta —' : answerLabel(cat, r.value)}</span>
+                      {r.marks === 2 && <span className="text-xs bg-amber-400 text-black rounded px-1.5 py-0.5 font-bold">¡EXACTO! ×2</span>}
                     </button>
                   ))}
-                  <Button
-                    variant="primary"
-                    big
-                    onClick={confirmResults}
-                    disabled={busy || review.some((r) => r.doubtful)}
-                  >
-                    {review.some((r) => r.doubtful) ? 'Decide las dudosas ❓' : 'Confirmar resultados'}
+                  <Button variant="primary" big onClick={confirmResults} disabled={busy || doubtful}>
+                    {doubtful ? 'Decide las dudosas ❓' : 'Confirmar resultados'}
                   </Button>
                 </div>
               )}
 
-              {round.phase === 'corregida' && (
-                <Button variant="primary" big className="w-full" onClick={spin} disabled={busy}>
-                  Girar siguiente 🎲
-                </Button>
-              )}
+              {round.phase === 'corregida' &&
+                (bingoPlayers.length > 0 && pendingMarkers.length === 0 ? (
+                  <Button variant="reveal" big className="w-full" onClick={declareBingo} disabled={busy}>
+                    🎉 ¡BINGO! {bingoPlayers.map((p) => p.name).join(' y ')}
+                  </Button>
+                ) : (
+                  <>
+                    {pendingMarkers.length > 0 && (
+                      <p className="text-amber-400">Esperando que marquen: {pendingMarkers.map((p) => p.name).join(', ')}</p>
+                    )}
+                    <Button variant="primary" big className="w-full" onClick={spin} disabled={busy || pendingMarkers.length > 0}>
+                      Girar siguiente 🎲
+                    </Button>
+                    <p className="text-xs text-neutral-500">Hasta que gires, cada jugador puede cambiar la casilla que marcó.</p>
+                  </>
+                ))}
             </>
           ) : null}
         </Card>
@@ -381,15 +478,14 @@ function Room({ session, setSession, go }: { session: Session; setSession: (s: S
         {players.map((p) => {
           const marked = p.board.filter((c) => c.m).length
           const answered = room.status === 'jugando' && p.answered_round === room.round_no
+          const win = winners.find((w) => w.id === p.id)
           return (
-            <div key={p.id} className={`rounded-xl bg-neutral-900 p-2 flex flex-col gap-1.5 ${p.id === room.winner_id ? 'ring-4 ring-amber-400' : ''}`}>
+            <div key={p.id} className={`rounded-xl bg-neutral-900 p-2 flex flex-col gap-1.5 ${win ? 'ring-4 ring-amber-400' : ''}`}>
               <div className="flex items-center justify-between text-sm">
                 <span className="font-semibold truncate">{p.name}</span>
-                <span className="text-neutral-400">
-                  {round?.phase === 'respondiendo' ? (answered ? '✓' : '…') : `${marked}/25`}
-                </span>
+                <span className="text-neutral-400">{round?.phase === 'respondiendo' ? (answered ? '✓' : '…') : `${marked}/25`}</span>
               </div>
-              <BingoBoard board={p.board} size="sm" highlight={p.id === room.winner_id ? room.winning_line : null} />
+              <BingoBoard board={p.board} size="sm" highlight={win?.line ?? null} />
             </div>
           )
         })}

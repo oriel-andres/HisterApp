@@ -41,7 +41,8 @@ export type RevealSong = { title: string; artists: string; year: number; duratio
 
 export type RoundState = {
   color: Color
-  phase: 'respondiendo' | 'revelada' | 'corregida'
+  /** respondiendo → respuestas (se ven, sin corregir) → revelada (canción + corrección) → corregida (marcan) */
+  phase: 'respondiendo' | 'respuestas' | 'revelada' | 'corregida'
   /** Fin del tiempo de respuesta (epoch ms). */
   deadline: number
   /** Solo presente al revelar. */
@@ -57,6 +58,7 @@ export type BingoRoom = {
   round: RoundState | null
   winner_id: string | null
   winning_line: number[] | null
+  winners: { id: string; line: number[] }[] | null
 }
 
 export type BingoPlayer = {
@@ -66,8 +68,23 @@ export type BingoPlayer = {
   board: Cell[]
   answered_round: number
   can_mark_round: number
-  last_result: { round: number; correct: boolean } | null
+  last_result: { round: number; correct: boolean; marks?: number } | null
+  marks_left: number
+  round_marks: number[]
 }
+
+export const LINES = [
+  [0, 1, 2, 3, 4], [5, 6, 7, 8, 9], [10, 11, 12, 13, 14], [15, 16, 17, 18, 19], [20, 21, 22, 23, 24],
+  [0, 5, 10, 15, 20], [1, 6, 11, 16, 21], [2, 7, 12, 17, 22], [3, 8, 13, 18, 23], [4, 9, 14, 19, 24],
+  [0, 6, 12, 18, 24], [4, 8, 12, 16, 20],
+]
+
+/** Primera línea completa del tablero, o null. */
+export const findLine = (board: Cell[]) => LINES.find((l) => l.every((i) => board[i]?.m)) ?? null
+
+/** El jugador ya terminó de marcar en esta ronda (o no tiene dónde). */
+export const doneMarking = (p: BingoPlayer, roundNo: number, color: Color) =>
+  p.can_mark_round !== roundNo || p.marks_left <= 0 || !p.board.some((c) => c.c === color && !c.m)
 
 export const fmtDuration = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`
 
@@ -107,6 +124,19 @@ const norm = (s: string) =>
     .replace(/[^a-z0-9ñ ]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
+
+/**
+ * Casillas que gana la respuesta: 0, 1, o 2 (duración exacta al segundo),
+ * o 'dudosa' cuando el anfitrión debe decidir (solo texto).
+ */
+export function marksFor(cat: Category, s: RevealSong, value: string): number | 'dudosa' {
+  if (cat.kind === 'duracion') {
+    const diff = Math.abs(parseInt(value, 10) - Math.round(s.durationMs / 1000))
+    return diff === 0 ? 2 : diff <= (cat.margin ?? 30) ? 1 : 0
+  }
+  const g = grade(cat, s, value)
+  return g === 'dudosa' ? g : g ? 1 : 0
+}
 
 /** true / false, o 'dudosa' cuando el anfitrión debe decidir (solo texto). */
 export function grade(cat: Category, s: RevealSong, value: string): boolean | 'dudosa' {
