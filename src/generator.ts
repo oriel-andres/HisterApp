@@ -87,13 +87,19 @@ export async function generate(
   shouldStop: () => boolean = () => false,
 ): Promise<Song[]> {
   const useMb = opts.originalYear
-  const yearFilter = useMb ? '' : `year:${opts.yearFrom}-${opts.yearTo}`
+  const yearFilter = `year:${opts.yearFrom}-${opts.yearTo}`
   const base = opts.keywords.trim()
-  // Por cada estilo: filtro de estilo del artista + el estilo como palabra clave
-  // (encuentra álbumes tipo "Boleros de oro").
-  const qs = opts.genres.length
-    ? opts.genres.flatMap((g) => [`${base} genre:"${g}" ${yearFilter}`, `${base} ${g} ${yearFilter}`])
-    : [`${base} ${yearFilter}`]
+  // Spotify entrega muy pocos resultados para una consulta solo con año, así que
+  // "ningún estilo" se traduce en una consulta por cada estilo sugerido.
+  const genres = opts.genres.length || base ? opts.genres : GENRE_SUGGESTIONS
+  const qs = genres.length
+    ? genres.flatMap((g) => [
+        `${base} genre:"${g}" ${yearFilter}`,
+        // Con año original: el estilo como palabra clave y sin filtro de año
+        // (encuentra recopilatorios tipo "Boleros de oro").
+        ...(useMb && opts.genres.length ? [`${base} ${g}`] : []),
+      ])
+    : [`${base} ${yearFilter}`, ...(useMb ? [base] : [])]
   const queries = [...new Set(qs.map((q) => q.replace(/\s+/g, ' ').trim()))]
     .filter(Boolean)
     .map((q) => ({ q, page: 0, done: false }))
