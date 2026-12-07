@@ -207,7 +207,7 @@ export default function GameScreen({ go }: { go: (s: Screen) => void }) {
                 theme={TITLE}
                 icon="🎤"
                 title="Hitster de título y autor"
-                hint={`Primero ${turnPlayer.name} dice título y autor. Marca a quienes apostaron y dan otra respuesta: responden en el orden en que los marques.`}
+                hint={`Marca a quienes apuestan (responden en el orden marcado). Cuando ${turnPlayer.name} diga título y autor, desmarca a quien piense lo mismo: recupera su ficha. Los que siguen marcados dan su respuesta antes de revelar.`}
               >
                 {others.map((p) => {
                   const pos = challengers.indexOf(p.id)
@@ -275,8 +275,7 @@ export default function GameScreen({ go }: { go: (s: Screen) => void }) {
                 </Option>
                 {challengers.length > 0 && (
                   <p className="text-xs text-neutral-400">
-                    Gana el primero en acertar. Los retadores que respondieron antes y fallaron pierden su ficha; los que no
-                    alcanzaron a responder la recuperan.
+                    Los retadores que no acierten pierden su ficha.
                   </p>
                 )}
               </Section>
