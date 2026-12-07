@@ -78,39 +78,43 @@ export function createGame(opts: {
   }
 }
 
-/** Resultado de un "Hitster de título/autor": apostó 1 ficha y acertó o falló. */
-export type TitleBet = 'acerto' | 'fallo'
+export type TurnOutcome = {
+  /** Quién se queda con la carta (línea de tiempo). null = nadie. */
+  cardWinnerId: string | null
+  /** Quién acertó título y autor. null = nadie. */
+  titleWinnerId: string | null
+  titleChallengers: string[]
+  timelineBettors: string[]
+}
 
 /**
- * Asigna la carta del turno y avanza. winnerId = null si nadie la ganó.
- * titleBets: jugadores que apostaron una ficha a adivinar título/autor.
- * Si acierta recupera su ficha y gana 1 (neto +1); si falla la pierde (neto −1).
+ * Cierra el turno. Fichas (solo modo "en la app"):
+ * - Título/autor: el jugador de turno gana 1 si acierta. Cada retador gana 1 si es
+ *   quien acertó; si no, pierde la ficha apostada.
+ * - Línea de tiempo: todo el que puso ficha la pierde, gane o no la carta.
  */
-export function resolveTurn(
-  game: Game,
-  song: Song,
-  winnerId: string | null,
-  guessedTitle: boolean,
-  titleBets: Record<string, TitleBet> = {},
-): Game {
+export function resolveTurn(game: Game, song: Song, o: TurnOutcome): Game {
   const turnPlayer = game.players[game.turnIndex]
+  const app = game.tokensMode === 'app'
   const players = game.players.map((p) => {
-    let next = p
-    if (p.id === winnerId) {
+    let cards = p.cards
+    let tokens = p.tokens
+    if (p.id === o.cardWinnerId) {
       const how = p.id === turnPlayer.id ? 'turno' : 'hitster'
-      next = { ...next, cards: [...next.cards, toCard(song, how, how === 'hitster' ? turnPlayer.id : undefined)] }
-      if (how === 'hitster' && game.tokensMode === 'app') next = { ...next, tokens: next.tokens - 1 }
+      cards = [...cards, toCard(song, how, how === 'hitster' ? turnPlayer.id : undefined)]
     }
-    if (p.id === turnPlayer.id && guessedTitle && game.tokensMode === 'app') next = { ...next, tokens: next.tokens + 1 }
-    const bet = titleBets[p.id]
-    if (bet && game.tokensMode === 'app') next = { ...next, tokens: next.tokens + (bet === 'acerto' ? 1 : -1) }
-    return { ...next, tokens: Math.max(0, next.tokens) }
+    if (app) {
+      if (p.id === turnPlayer.id && o.titleWinnerId === p.id) tokens += 1
+      if (o.titleChallengers.includes(p.id)) tokens += o.titleWinnerId === p.id ? 1 : -1
+      if (o.timelineBettors.includes(p.id)) tokens -= 1
+    }
+    return { ...p, cards, tokens: Math.max(0, tokens) }
   })
   const winner = players.find((p) => p.cards.length >= game.target)
   return {
     ...game,
     players,
-    unclaimed: winnerId ? game.unclaimed : [...game.unclaimed, song.uri],
+    unclaimed: o.cardWinnerId ? game.unclaimed : [...game.unclaimed, song.uri],
     turn: null,
     turnIndex: winner ? game.turnIndex : (game.turnIndex + 1) % players.length,
     status: winner ? 'terminada' : 'jugando',

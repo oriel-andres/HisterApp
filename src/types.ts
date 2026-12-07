@@ -39,7 +39,15 @@ export type Player = { id: string; name: string; cards: CardWon[]; tokens: numbe
 
 export type TurnPhase = 'sonando' | 'pausa' | 'tiempo' | 'revelada'
 
-export type Turn = { uri: string; phase: TurnPhase; remaining: number }
+export type Turn = {
+  uri: string
+  phase: TurnPhase
+  remaining: number
+  /** Hitster de título/autor: jugadores que dieron su respuesta, en el orden en que responden. */
+  titleChallengers?: string[]
+  /** Hitster de línea de tiempo: jugadores que pusieron ficha en otra posición. */
+  timelineBettors?: string[]
+}
 
 export type Game = {
   id: string
