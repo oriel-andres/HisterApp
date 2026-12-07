@@ -1,0 +1,252 @@
+// Modo Bingo: pantalla del jugador (celular). No requiere Spotify.
+import { useState } from 'react'
+import { rpc, hasSupabase } from '../supabase'
+import { CATEGORIES, COLOR_STYLE, correctLabel, DECADES, decadeLabel, type Category } from '../bingo'
+import { useBingoRoom, useCountdown } from '../useBingoRoom'
+import BingoBoard from '../components/BingoBoard'
+import { Button, Card, ErrorBox, inputCls } from '../ui'
+import { useAsync } from '../useAsync'
+
+type Me = { playerId: string; roomId: string; token: string; name: string; code: string }
+
+const codeFromHash = () => new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('sala')?.toUpperCase() ?? ''
+const meKey = (code: string) => `bingo_jugador_${code}`
+const loadMe = (code: string): Me | null => {
+  try {
+    return code ? JSON.parse(localStorage.getItem(meKey(code)) ?? 'null') : null
+  } catch {
+    return null
+  }
+}
+
+export default function BingoPlayer() {
+  const [code, setCode] = useState(codeFromHash)
+  const [me, setMe] = useState<Me | null>(() => loadMe(codeFromHash()))
+  const [name, setName] = useState('')
+  const { error, busy, run } = useAsync()
+
+  if (!hasSupabase) return <p className="p-6">Falta configurar Supabase.</p>
+
+  const join = () =>
+    run(async () => {
+      const c = code.trim().toUpperCase()
+      const r = await rpc<{ player_id: string; room_id: string; token: string }>('bingo_join', { p_code: c, p_name: name.trim() })
+      const m = { playerId: r.player_id, roomId: r.room_id, token: r.token, name: name.trim(), code: c }
+      localStorage.setItem(meKey(c), JSON.stringify(m))
+      window.location.hash = `#/jugar?sala=${c}`
+      setMe(m)
+    })
+
+  if (!me) {
+    return (
+      <main className="mx-auto max-w-md px-4 pt-12 flex flex-col gap-4">
+        <div className="text-center">
+          <div className="text-6xl">🎱</div>
+          <h1 className="text-3xl font-extrabold mt-2">Bingo musical</h1>
+        </div>
+        <ErrorBox error={error} />
+        <input className={`${inputCls} text-center text-2xl tracking-[.3em] uppercase`} placeholder="CÓDIGO" maxLength={4} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} />
+        <input className={`${inputCls} text-center text-lg`} placeholder="Tu nombre o el de tu equipo" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} />
+        <Button variant="primary" big onClick={join} disabled={code.length !== 4 || !name.trim() || busy}>
+          Entrar
+        </Button>
+      </main>
+    )
+  }
+
+  return (
+    <Game
+      me={me}
+      onLeave={() => {
+        localStorage.removeItem(meKey(me.code))
+        setMe(null)
+      }}
+    />
+  )
+}
+
+function Game({ me, onLeave }: { me: Me; onLeave: () => void }) {
+  const { room, players } = useBingoRoom(me.roomId)
+  const player = players.find((p) => p.id === me.playerId)
+  const { error, busy, run } = useAsync()
+  const round = room?.round ?? null
+  const remaining = useCountdown(round?.phase === 'respondiendo' ? round.deadline : undefined)
+
+  if (!room || !player) {
+    return (
+      <main className="mx-auto max-w-md px-4 pt-12 flex flex-col gap-4 text-center">
+        <p className="text-neutral-400">Conectando…</p>
+        <Button variant="ghost" onClick={onLeave}>
+          Salir
+        </Button>
+      </main>
+    )
+  }
+
+  const cat = round ? CATEGORIES[room.side][round.color] : null
+  const answered = player.answered_round === room.round_no
+  const result = player.last_result?.round === room.round_no ? player.last_result : null
+  const canMark = round?.phase === 'corregida' && player.can_mark_round === room.round_no
+  const freeOfColor = round ? player.board.some((c) => c.c === round.color && !c.m) : false
+  const winner = players.find((p) => p.id === room.winner_id)
+
+  const submit = (value: string) =>
+    run(() => rpc('bingo_submit_answer', { p_player: me.playerId, p_token: me.token, p_value: value }))
+  const mark = (cell: number) => run(() => rpc('bingo_mark', { p_player: me.playerId, p_token: me.token, p_cell: cell }))
+
+  return (
+    <main className="mx-auto max-w-md px-4 pb-10 flex flex-col gap-4 pt-[max(env(safe-area-inset-top),12px)]">
+      <div className="flex items-center justify-between">
+        <span className="font-bold text-lg truncate">{player.name}</span>
+        <span className="text-neutral-400 text-sm">Sala {room.code}</span>
+      </div>
+      <ErrorBox error={error} />
+
+      <Card className="items-center text-center min-h-40 justify-center">
+        {room.status === 'lobby' && <p className="text-neutral-300">¡Estás dentro! Esperando que comience la partida…</p>}
+
+        {room.status === 'terminada' && (
+          <>
+            <div className="text-5xl">{winner?.id === player.id ? '🏆' : '🎉'}</div>
+            <p className="text-2xl font-black">
+              {winner ? (winner.id === player.id ? '¡Hiciste BINGO!' : `¡${winner.name} hizo BINGO!`) : 'Partida terminada'}
+            </p>
+          </>
+        )}
+
+        {room.status === 'jugando' && round && cat && (
+          <>
+            <div className={`rounded-xl px-4 py-2 ${COLOR_STYLE[round.color].bg} text-black font-black text-xl`}>{cat.label}</div>
+
+            {round.phase === 'respondiendo' &&
+              (answered ? (
+                <p className="text-emerald-400 font-semibold">Respuesta enviada ✓ · espera la revelación</p>
+              ) : (
+                <>
+                  <div className={`text-4xl font-bold tabular-nums ${remaining <= 5 ? 'text-red-400' : ''}`}>{remaining}</div>
+                  <AnswerInput key={room.round_no} cat={cat} onSubmit={submit} disabled={busy || remaining === 0} />
+                </>
+              ))}
+
+            {round.phase !== 'respondiendo' && round.song && (
+              <div>
+                <p className="text-sm text-neutral-400">Respuesta correcta</p>
+                <p className="text-2xl font-black">{correctLabel(cat, round.song)}</p>
+                <p className="text-sm text-neutral-400">
+                  {round.song.title} — {round.song.artists} ({round.song.year})
+                </p>
+              </div>
+            )}
+
+            {round.phase === 'revelada' && <p className="text-neutral-400">Corrigiendo…</p>}
+            {round.phase === 'corregida' &&
+              (result?.correct ? (
+                canMark ? (
+                  freeOfColor ? (
+                    <p className="text-emerald-400 font-bold text-lg">¡Acertaste! Toca una casilla para tacharla 👇</p>
+                  ) : (
+                    <p className="text-amber-400">Acertaste, pero ya no te quedan casillas de ese color.</p>
+                  )
+                ) : (
+                  <p className="text-emerald-400 font-bold">¡Acertaste! Casilla marcada ✓</p>
+                )
+              ) : (
+                <p className="text-neutral-300">No acertaste esta vez.</p>
+              ))}
+          </>
+        )}
+      </Card>
+
+      <BingoBoard
+        board={player.board}
+        selectable={canMark && freeOfColor && !busy ? round!.color : null}
+        onPick={mark}
+        highlight={room.winner_id === player.id ? room.winning_line : null}
+      />
+
+      <Button variant="ghost" onClick={() => confirm('¿Salir de la sala?') && onLeave()}>
+        Salir
+      </Button>
+    </main>
+  )
+}
+
+function AnswerInput({ cat, onSubmit, disabled }: { cat: Category; onSubmit: (v: string) => void; disabled: boolean }) {
+  const [text, setText] = useState('')
+  const [min, setMin] = useState(3)
+  const [sec, setSec] = useState(30)
+  const big = 'text-2xl font-bold'
+
+  if (cat.kind === 'decada') {
+    return (
+      <div className="grid grid-cols-4 gap-2 w-full">
+        {DECADES.map((d) => (
+          <Button key={d} disabled={disabled} onClick={() => onSubmit(String(d))}>
+            {decadeLabel(d)}
+          </Button>
+        ))}
+      </div>
+    )
+  }
+  if (cat.kind === 'antes2000') {
+    return (
+      <div className="grid grid-cols-2 gap-2 w-full">
+        <Button big disabled={disabled} onClick={() => onSubmit('antes')}>
+          Antes del 2000
+        </Button>
+        <Button big disabled={disabled} onClick={() => onSubmit('despues')}>
+          Desde el 2000
+        </Button>
+      </div>
+    )
+  }
+  if (cat.kind === 'duracion') {
+    const sel = 'rounded-lg bg-neutral-800 border border-neutral-700 px-3 py-2 text-2xl font-bold'
+    return (
+      <div className="flex flex-col gap-3 w-full items-center">
+        <div className="flex items-center gap-2">
+          <select className={sel} value={min} onChange={(e) => setMin(+e.target.value)}>
+            {Array.from({ length: 10 }, (_, i) => (
+              <option key={i} value={i}>
+                {i}
+              </option>
+            ))}
+          </select>
+          <span className={big}>:</span>
+          <select className={sel} value={sec} onChange={(e) => setSec(+e.target.value)}>
+            {Array.from({ length: 12 }, (_, i) => i * 5).map((s) => (
+              <option key={s} value={s}>
+                {String(s).padStart(2, '0')}
+              </option>
+            ))}
+          </select>
+          <span className="text-neutral-400">min : seg</span>
+        </div>
+        <Button variant="primary" big className="w-full" disabled={disabled} onClick={() => onSubmit(String(min * 60 + sec))}>
+          Enviar
+        </Button>
+      </div>
+    )
+  }
+  const isYear = cat.kind === 'anio'
+  return (
+    <div className="flex flex-col gap-2 w-full">
+      <input
+        className={`${inputCls} text-center ${big}`}
+        inputMode={isYear ? 'numeric' : 'text'}
+        maxLength={isYear ? 4 : 80}
+        placeholder={isYear ? 'Año (ej. 1987)' : cat.kind === 'titulo' ? 'Título' : 'Artista o grupo'}
+        value={text}
+        onChange={(e) => setText(isYear ? e.target.value.replace(/\D/g, '') : e.target.value)}
+      />
+      <Button
+        variant="primary"
+        big
+        disabled={disabled || (isYear ? text.length !== 4 : !text.trim())}
+        onClick={() => onSubmit(text.trim())}
+      >
+        Enviar
+      </Button>
+    </div>
+  )
+}

@@ -33,6 +33,9 @@ export default function Home({ go, onLogout }: { go: (s: Screen) => void; onLogo
         Nueva partida
       </Button>
       {!decks.length && <p className="text-sm text-neutral-400 text-center">Primero crea un mazo con tus canciones.</p>}
+      <Button big onClick={() => go({ name: 'bingo' })} disabled={!decks.length}>
+        🎱 Bingo (TV + celulares)
+      </Button>
       <Button big onClick={() => go({ name: 'decks' })}>
         Mis mazos ({decks.length})
       </Button>

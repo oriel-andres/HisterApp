@@ -8,6 +8,7 @@ import Decks from './screens/Decks'
 import DeckEditor from './screens/DeckEditor'
 import Setup from './screens/Setup'
 import GameScreen from './screens/GameScreen'
+import BingoHost from './screens/BingoHost'
 
 export type Screen =
   | { name: 'home' }
@@ -15,6 +16,7 @@ export type Screen =
   | { name: 'deck'; id: string }
   | { name: 'setup' }
   | { name: 'game' }
+  | { name: 'bingo' }
 
 export default function App() {
   const { loaded } = useStore()
@@ -59,9 +61,10 @@ export default function App() {
         {screen.name === 'deck' && <DeckEditor id={screen.id} go={go} />}
         {screen.name === 'setup' && <Setup go={go} />}
         {screen.name === 'game' && <GameScreen go={go} />}
+        {screen.name === 'bingo' && <BingoHost go={go} />}
       </>
     )
   }
 
-  return <main className="mx-auto max-w-md px-4 pb-10 flex flex-col gap-4 pt-[env(safe-area-inset-top)]">{content}</main>
+  return <main className={`mx-auto ${screen.name === 'bingo' ? 'max-w-6xl' : 'max-w-md'} px-4 pb-10 flex flex-col gap-4 pt-[env(safe-area-inset-top)]`}>{content}</main>
 }

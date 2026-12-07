@@ -140,6 +140,11 @@ export async function getPlaylistName(playlistId: string) {
   return (await api<{ name: string }>(`/playlists/${playlistId}?fields=name`))?.name ?? 'Mi playlist'
 }
 
+export async function getTrackDurationMs(uri: string) {
+  const id = uri.split(':').pop()
+  return (await api<{ duration_ms: number }>(`/tracks/${id}`))?.duration_ms ?? 0
+}
+
 export async function getDevices() {
   return (await api<{ devices: Device[] }>('/me/player/devices'))?.devices ?? []
 }
