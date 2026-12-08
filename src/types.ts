@@ -51,7 +51,9 @@ export type Turn = {
 
 export type Game = {
   id: string
+  /** Primer mazo (partidas antiguas solo tienen este). */
   deckId: string
+  deckIds?: string[]
   deviceId: string
   deviceName: string
   players: Player[]

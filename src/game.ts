@@ -37,7 +37,8 @@ export const toCard = (s: Song, how: CardWon['how'], fromPlayerId?: string): Car
 })
 
 export function createGame(opts: {
-  deck: Deck
+  deckIds: string[]
+  songs: Song[]
   names: string[]
   tokensMode: TokensMode
   target: number
@@ -45,7 +46,7 @@ export function createGame(opts: {
   deviceName: string
 }): Game {
   // Carta inicial: solo un año al azar dentro del rango de años del mazo (sin canción).
-  const years = opts.deck.songs.map((s) => s.year).filter((y) => y > 0)
+  const years = opts.songs.map((s) => s.year).filter((y) => y > 0)
   const min = years.length ? Math.min(...years) : 1960
   const max = years.length ? Math.max(...years) : 2020
   const taken = new Set<number>()
@@ -62,7 +63,8 @@ export function createGame(opts: {
   })
   return {
     id: uid(),
-    deckId: opts.deck.id,
+    deckId: opts.deckIds[0],
+    deckIds: opts.deckIds,
     deviceId: opts.deviceId,
     deviceName: opts.deviceName,
     players,

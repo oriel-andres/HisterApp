@@ -5,6 +5,7 @@ import DeckGenerator from '../components/DeckGenerator'
 import { useStore } from '../store'
 import type { Deck, Song } from '../types'
 import { Button, Card, ErrorBox, Header, inputCls } from '../ui'
+import { gameDeckIds } from '../decks'
 import { useAsync } from '../useAsync'
 import { originalYear } from '../musicbrainz'
 import type { Screen } from '../App'
@@ -32,7 +33,7 @@ export default function DeckEditor({ id, go }: { id: string; go: (s: Screen) => 
     })
   const inDeck = new Set(deck.songs.map((s) => s.uri))
   const shown = deck.songs.filter((s) => `${s.title} ${s.artists}`.toLowerCase().includes(filter.toLowerCase()))
-  const inUse = game?.deckId === deck.id && game.status !== 'terminada'
+  const inUse = !!game && gameDeckIds(game).includes(deck.id) && game.status !== 'terminada'
 
   return (
     <>

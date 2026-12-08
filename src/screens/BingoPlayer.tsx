@@ -221,7 +221,7 @@ function AnswerInput({
   const draft = (): string | null => {
     if (cat.kind === 'duracion') return touched ? String(min * 60 + sec) : null
     if (isYear) return text.length === 4 ? text : null
-    if (cat.kind === 'titulo' || cat.kind === 'artista') return text.trim() || null
+    if (cat.kind === 'titulo' || cat.kind === 'artista' || cat.kind === 'decada' || cat.kind === 'antes2000') return text.trim() || null
     return null
   }
 
@@ -235,25 +235,27 @@ function AnswerInput({
     }
   }, [remaining])
 
-  if (cat.kind === 'decada') {
+  // Década y antes/después: se elige una opción (se puede cambiar) y se envía con
+  // el botón; si se acaba el tiempo, se envía la elegida.
+  if (cat.kind === 'decada' || cat.kind === 'antes2000') {
+    const options =
+      cat.kind === 'decada'
+        ? DECADES.map((d) => ({ v: String(d), label: decadeLabel(d) }))
+        : [
+            { v: 'antes', label: 'Antes del 2000' },
+            { v: 'despues', label: 'Desde el 2000' },
+          ]
     return (
-      <div className="grid grid-cols-4 gap-2 w-full">
-        {DECADES.map((d) => (
-          <Button key={d} disabled={disabled} onClick={() => onSubmit(String(d))}>
-            {decadeLabel(d)}
-          </Button>
-        ))}
-      </div>
-    )
-  }
-  if (cat.kind === 'antes2000') {
-    return (
-      <div className="grid grid-cols-2 gap-2 w-full">
-        <Button big disabled={disabled} onClick={() => onSubmit('antes')}>
-          Antes del 2000
-        </Button>
-        <Button big disabled={disabled} onClick={() => onSubmit('despues')}>
-          Desde el 2000
+      <div className="flex flex-col gap-3 w-full">
+        <div className={`grid ${cat.kind === 'decada' ? 'grid-cols-4' : 'grid-cols-2'} gap-2 w-full`}>
+          {options.map((o) => (
+            <Button key={o.v} big={cat.kind === 'antes2000'} variant={text === o.v ? 'primary' : 'secondary'} disabled={disabled} onClick={() => setText(o.v)}>
+              {o.label}
+            </Button>
+          ))}
+        </div>
+        <Button variant="primary" big disabled={disabled || !text} onClick={() => onSubmit(text)}>
+          Enviar
         </Button>
       </div>
     )

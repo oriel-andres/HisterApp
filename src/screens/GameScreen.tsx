@@ -4,6 +4,7 @@ import { LIMITE_SEGUNDOS, pickSong, resolveTurn } from '../game'
 import { useStore } from '../store'
 import type { Game, Player, Song, Turn } from '../types'
 import { Button, Card, ErrorBox } from '../ui'
+import { bumpPlayCount, gameDeckIds, poolOf } from '../decks'
 import { useAsync } from '../useAsync'
 import { useWakeLock } from '../useWakeLock'
 import Scoreboard from '../components/Scoreboard'
@@ -45,7 +46,8 @@ function Option({ theme, on, onClick, disabled, children }: { theme: Theme; on: 
 export default function GameScreen({ go }: { go: (s: Screen) => void }) {
   useWakeLock()
   const { game, decks, saveDeck, setGame } = useStore()
-  const deck = decks.find((d) => d.id === game?.deckId)
+  const deckIds = game ? gameDeckIds(game) : []
+  const songs = poolOf(decks, deckIds)
   const { error, busy, run } = useAsync()
   // Resultados elegidos después de revelar (NOBODY = nadie).
   const [titleWinner, setTitleWinner] = useState<string | null>(null)
@@ -67,7 +69,7 @@ export default function GameScreen({ go }: { go: (s: Screen) => void }) {
     return () => clearTimeout(t)
   }, [game])
 
-  if (!game || !deck) {
+  if (!game || !songs.length) {
     return (
       <Card>
         <p>No hay partida en curso.</p>
@@ -76,7 +78,7 @@ export default function GameScreen({ go }: { go: (s: Screen) => void }) {
     )
   }
 
-  const songOf = (uri: string) => deck.songs.find((s) => s.uri === uri)
+  const songOf = (uri: string) => songs.find((s) => s.uri === uri)
 
   if (game.status === 'iniciales') return <InitialCards game={game} setGame={setGame} />
   if (game.status === 'terminada') return <Finished game={game} songOf={songOf} go={go} setGame={setGame} />
@@ -96,13 +98,10 @@ export default function GameScreen({ go }: { go: (s: Screen) => void }) {
   /** Sortea y reproduce. Si `skipCost`, descuenta una ficha al jugador del turno. */
   const playNext = (skipCost = false) =>
     run(async () => {
-      const song = pickSong(deck.songs, game.usedUris)
+      const song = pickSong(songs, game.usedUris)
       if (!song) throw new Error('Ya sonaron todas las canciones del mazo. Puedes terminar la partida.')
       await sp.play(game.deviceId, song.uri)
-      await saveDeck({
-        ...deck,
-        songs: deck.songs.map((s) => (s.uri === song.uri ? { ...s, playCount: s.playCount + 1 } : s)),
-      })
+      await bumpPlayCount(decks, deckIds, song.uri, saveDeck)
       const players = skipCost
         ? game.players.map((p) => (p.id === turnPlayer.id ? { ...p, tokens: p.tokens - 1 } : p))
         : game.players

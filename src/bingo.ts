@@ -201,3 +201,32 @@ export function grade(cat: Category, s: RevealSong, value: string): boolean | 'd
     }
   }
 }
+
+/**
+ * Sorteo equilibrado del color de la ruleta.
+ * - Se descartan los colores que ya nadie puede marcar (todos tienen tachadas sus casillas de ese color).
+ * - Peso = casillas libres de ese color (sumadas entre jugadores) × penalización por repetición:
+ *   cada vez que un color ya salió de más respecto a lo esperado, su peso se divide (deuda: los
+ *   colores que han salido poco suben). Repetir el color anterior pesa un tercio.
+ * Así ningún color queda "olvidado" y no se repite tanto el mismo.
+ */
+export function pickColor(boards: Cell[][], history: Color[]): Color {
+  const free = (c: Color) => boards.reduce((n, b) => n + b.filter((x) => x.c === c && !x.m).length, 0)
+  let candidates = COLORS.filter((c) => free(c) > 0)
+  if (!candidates.length) candidates = COLORS
+  const expected = history.length / candidates.length
+  const last = history[history.length - 1]
+  const weights = candidates.map((c) => {
+    const times = history.filter((h) => h === c).length
+    const excess = times - expected // > 0: ha salido de más
+    let w = Math.sqrt(free(c) || 1) * Math.pow(3, -excess)
+    if (c === last) w /= 3
+    return w
+  })
+  let r = Math.random() * weights.reduce((a, b) => a + b, 0)
+  for (let i = 0; i < candidates.length; i++) {
+    r -= weights[i]
+    if (r <= 0) return candidates[i]
+  }
+  return candidates[candidates.length - 1]
+}

@@ -9,6 +9,7 @@ import {
   answerLabel,
   CATEGORIES,
   COLORS,
+  pickColor,
   COLOR_STYLE,
   correctLabel,
   doneMarking,
@@ -22,6 +23,8 @@ import {
 import { useBingoRoom, useCountdown } from '../useBingoRoom'
 import BingoBoard from '../components/BingoBoard'
 import { Button, Card, ErrorBox, Header, inputCls } from '../ui'
+import { bumpPlayCount, poolOf } from '../decks'
+import DeckPicker from '../components/DeckPicker'
 import { useAsync } from '../useAsync'
 import type { Screen } from '../App'
 
@@ -29,7 +32,9 @@ type Session = {
   roomId: string
   code: string
   hostToken: string
-  deckId: string
+  deckIds: string[]
+  /** Colores ya sorteados, para equilibrar la ruleta. */
+  colorHistory?: Color[]
   deviceId: string
   seconds: number
   startAt: number
@@ -78,7 +83,7 @@ function Choice({ options, value, onChange, suffix }: { options: number[]; value
 
 function Config({ go, onCreated }: { go: (s: Screen) => void; onCreated: (s: Session) => void }) {
   const { decks } = useStore()
-  const [deckId, setDeckId] = useState(decks[0]?.id ?? '')
+  const [deckIds, setDeckIds] = useState<string[]>(decks[0] ? [decks[0].id] : [])
   const [side, setSide] = useState<Side>('A')
   const [seconds, setSeconds] = useState(45)
   const [startAt, setStartAt] = useState(10)
@@ -99,7 +104,7 @@ function Config({ go, onCreated }: { go: (s: Screen) => void; onCreated: (s: Ses
   const create = () =>
     run(async () => {
       const r = await rpc<{ room_id: string; code: string; host_token: string }>('bingo_create_room', { p_side: side })
-      onCreated({ roomId: r.room_id, code: r.code, hostToken: r.host_token, deckId, deviceId, seconds, startAt, usedUris: [] })
+      onCreated({ roomId: r.room_id, code: r.code, hostToken: r.host_token, deckIds, deviceId, seconds, startAt, usedUris: [] })
     })
 
   return (
@@ -108,13 +113,7 @@ function Config({ go, onCreated }: { go: (s: Screen) => void; onCreated: (s: Ses
       <ErrorBox error={error} />
       <Card>
         <h2 className="font-semibold">Mazo</h2>
-        <select className={inputCls} value={deckId} onChange={(e) => setDeckId(e.target.value)}>
-          {decks.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.name} ({d.songs.length})
-            </option>
-          ))}
-        </select>
+        <DeckPicker decks={decks} value={deckIds} onChange={setDeckIds} />
       </Card>
       <Card>
         <h2 className="font-semibold">Tablero</h2>
@@ -156,7 +155,7 @@ function Config({ go, onCreated }: { go: (s: Screen) => void; onCreated: (s: Ses
           Buscar dispositivos
         </Button>
       </Card>
-      <Button variant="primary" big onClick={create} disabled={!deckId || !deviceId || busy}>
+      <Button variant="primary" big onClick={create} disabled={!poolOf(decks, deckIds).length || !deviceId || busy}>
         Crear sala
       </Button>
     </>
@@ -170,7 +169,8 @@ type Review = Answer & { marks: number; auto: number | 'dudosa' }
 
 function Room({ session, setSession, go }: { session: Session; setSession: (s: Session | null) => void; go: (s: Screen) => void }) {
   const { decks, saveDeck } = useStore()
-  const deck = decks.find((d) => d.id === session.deckId)
+  const deckIds = session.deckIds ?? [(session as unknown as { deckId: string }).deckId]
+  const songs = poolOf(decks, deckIds)
   const { room, players } = useBingoRoom(session.roomId)
   const { error, busy, run } = useAsync()
   const [spinColor, setSpinColor] = useState<Color | null>(null)
@@ -207,12 +207,12 @@ function Room({ session, setSession, go }: { session: Session; setSession: (s: S
   /** Girar la bola, sortear canción y abrir la ronda. */
   const spin = () =>
     run(async () => {
-      if (!room || !deck) return
+      if (!room || !songs.length) return
       setAnswers(null)
       setReview(null)
-      const song = pickSong(deck.songs, session.usedUris)
+      const song = pickSong(songs, session.usedUris)
       if (!song) throw new Error('Ya sonaron todas las canciones del mazo.')
-      const color = COLORS[Math.floor(Math.random() * COLORS.length)]
+      const color = pickColor(players.map((p) => p.board), session.colorHistory ?? [])
       const spinning = (async () => {
         for (let i = 0; i < 14; i++) {
           setSpinColor(COLORS[i % COLORS.length])
@@ -223,13 +223,11 @@ function Room({ session, setSession, go }: { session: Session; setSession: (s: S
       const durationMs = await sp.getTrackDurationMs(song.uri)
       await spinning
       await sp.play(session.deviceId, song.uri, Math.min(session.startAt * 1000, Math.max(0, durationMs - 30000)))
-      await saveDeck({
-        ...deck,
-        songs: deck.songs.map((s) => (s.uri === song.uri ? { ...s, playCount: s.playCount + 1 } : s)),
-      })
+      await bumpPlayCount(decks, deckIds, song.uri, saveDeck)
       setSession({
         ...session,
         usedUris: [...session.usedUris, song.uri],
+        colorHistory: [...(session.colorHistory ?? []), color],
         song: { uri: song.uri, title: song.title, artists: song.artists, year: song.year, durationMs, cover: song.cover },
       })
       const r: RoundState = { color, phase: 'respondiendo', deadline: Date.now() + session.seconds * 1000 }

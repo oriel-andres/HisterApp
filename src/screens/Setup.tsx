@@ -4,6 +4,8 @@ import { createGame } from '../game'
 import { useStore } from '../store'
 import type { TokensMode } from '../types'
 import { Button, Card, ErrorBox, Header, inputCls } from '../ui'
+import { poolOf } from '../decks'
+import DeckPicker from '../components/DeckPicker'
 import { useAsync } from '../useAsync'
 import type { Screen } from '../App'
 
@@ -11,7 +13,7 @@ export default function Setup({ go }: { go: (s: Screen) => void }) {
   const { decks, saveDeck, setGame } = useStore()
   const [names, setNames] = useState<string[]>([])
   const [newName, setNewName] = useState('')
-  const [deckId, setDeckId] = useState(decks[0]?.id ?? '')
+  const [deckIds, setDeckIds] = useState<string[]>(decks[0] ? [decks[0].id] : [])
   const [tokensMode, setTokensMode] = useState<TokensMode>('real')
   const [target, setTarget] = useState(10)
   const [devices, setDevices] = useState<sp.Device[]>([])
@@ -34,20 +36,18 @@ export default function Setup({ go }: { go: (s: Screen) => void }) {
     setNewName('')
   }
 
-  const deck = decks.find((d) => d.id === deckId)
-  const needed = 1
+  const songs = poolOf(decks, deckIds)
   const problems = [
     names.length < 2 && 'Agrega al menos 2 jugadores.',
-    deck && deck.songs.length < needed && 'El mazo no tiene canciones.',
+    !songs.length && 'Elige al menos un mazo con canciones.',
     !deviceId && 'Elige dónde suena la música.',
   ].filter(Boolean) as string[]
 
   const start = () =>
     run(async () => {
-      if (!deck) return
       const device = devices.find((d) => d.id === deviceId)!
-      const game = createGame({ deck, names, tokensMode, target, deviceId, deviceName: device.name })
-      await saveDeck({ ...deck, playedOn: [...deck.playedOn, new Date().toISOString()] })
+      const game = createGame({ deckIds, songs, names, tokensMode, target, deviceId, deviceName: device.name })
+      for (const d of decks.filter((d) => deckIds.includes(d.id))) await saveDeck({ ...d, playedOn: [...d.playedOn, new Date().toISOString()] })
       setGame(game)
       go({ name: 'game' })
     })
@@ -83,14 +83,9 @@ export default function Setup({ go }: { go: (s: Screen) => void }) {
       </Card>
 
       <Card>
-        <h2 className="font-semibold">Mazo</h2>
-        <select className={inputCls} value={deckId} onChange={(e) => setDeckId(e.target.value)}>
-          {decks.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.name} ({d.songs.length})
-            </option>
-          ))}
-        </select>
+        <h2 className="font-semibold">Mazos</h2>
+        <DeckPicker decks={decks} value={deckIds} onChange={setDeckIds} />
+        {deckIds.length > 1 && <p className="text-sm text-neutral-400">{songs.length} canciones en total</p>}
       </Card>
 
       <Card>
