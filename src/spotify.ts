@@ -103,7 +103,15 @@ export async function api<T = unknown>(path: string, init: RequestInit = {}, att
   }
   if (res.status === 204 || res.status === 202) return null
   const text = await res.text()
-  if (!res.ok) throw new Error(`Spotify ${res.status}: ${text}`)
+  if (!res.ok) {
+    if (res.status === 403 && /not registered/i.test(text))
+      throw new Error(
+        'Tu cuenta de Spotify no está autorizada para usar HitsterApp. Pídele al dueño de la app que te agregue ' +
+          '(con el email de tu cuenta de Spotify) y luego cierra sesión y vuelve a entrar. ' +
+          'Ojo: en un plan familiar cada miembro tiene su propia cuenta y hay que agregarla aparte.',
+      )
+    throw new Error(`Spotify ${res.status}: ${text}`)
+  }
   // Algunos endpoints del reproductor responden 200 con un cuerpo que no es JSON.
   try {
     return text ? (JSON.parse(text) as T) : null
